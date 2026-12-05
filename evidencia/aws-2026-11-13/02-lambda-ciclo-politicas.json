@@ -1,0 +1,107 @@
+{
+  "lambda": {
+    "FunctionName": "cg3-planner-cg3-humo-dev",
+    "Runtime": "python3.12",
+    "Handler": "cg3planner.handler.lambda_handler",
+    "Timeout": 300,
+    "MemorySize": 512,
+    "Environment": {
+      "Variables": {
+        "CG3_ALERTS_TOPIC_ARN": "arn:aws:sns:us-east-1:111111111111:cg3-alerts-cg3-humo-dev",
+        "CG3_ENV": "dev",
+        "CG3_GLUE_ROLE_ARN": "arn:aws:iam::111111111111:role/cg3-glue-job-cg3-humo-dev",
+        "CG3_BUCKETS": "{\"artifacts\":\"cg3-humo-artifacts-dev\",\"input\":\"cg3-humo-input-dev\",\"landing\":\"cg3-humo-landing-dev\",\"logs_qa\":\"cg3-humo-logs-qa-dev\"}",
+        "CG3_PROJECT": "cg3-humo"
+      }
+    }
+  },
+  "concurrencia_reservada": 1,
+  "ciclo": {
+    "Name": "cg3-planner-cycle-cg3-humo-dev",
+    "ScheduleExpression": "rate(15 minutes)",
+    "State": "ENABLED"
+  },
+  "bucket_artifacts": {
+    "versioning": "Enabled",
+    "cifrado": {
+      "Rules": [
+        {
+          "ApplyServerSideEncryptionByDefault": {
+            "SSEAlgorithm": "AES256"
+          },
+          "BucketKeyEnabled": false,
+          "BlockedEncryptionTypes": {
+            "EncryptionType": [
+              "SSE-C"
+            ]
+          }
+        }
+      ]
+    },
+    "politica": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Sid": "ProtectCodeAndTemplates",
+          "Effect": "Deny",
+          "Principal": "*",
+          "Action": [
+            "s3:PutObject",
+            "s3:DeleteObject",
+            "s3:DeleteObjectVersion"
+          ],
+          "Resource": [
+            "arn:aws:s3:::cg3-humo-artifacts-dev/cg3/code/*",
+            "arn:aws:s3:::cg3-humo-artifacts-dev/cg3/infra/*"
+          ],
+          "Condition": {
+            "ArnNotLike": {
+              "aws:PrincipalArn": "arn:aws:iam::111111111111:root"
+            }
+          }
+        },
+        {
+          "Sid": "ProtectThisPolicy",
+          "Effect": "Deny",
+          "Principal": "*",
+          "Action": [
+            "s3:PutBucketPolicy",
+            "s3:DeleteBucketPolicy"
+          ],
+          "Resource": "arn:aws:s3:::cg3-humo-artifacts-dev",
+          "Condition": {
+            "ArnNotLike": {
+              "aws:PrincipalArn": "arn:aws:iam::111111111111:root"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "bloqueo_acceso_publico": {
+    "artifacts": {
+      "BlockPublicAcls": true,
+      "IgnorePublicAcls": true,
+      "BlockPublicPolicy": true,
+      "RestrictPublicBuckets": true
+    },
+    "input": {
+      "BlockPublicAcls": true,
+      "IgnorePublicAcls": true,
+      "BlockPublicPolicy": true,
+      "RestrictPublicBuckets": true
+    },
+    "landing": {
+      "BlockPublicAcls": true,
+      "IgnorePublicAcls": true,
+      "BlockPublicPolicy": true,
+      "RestrictPublicBuckets": true
+    },
+    "logs-qa": {
+      "BlockPublicAcls": true,
+      "IgnorePublicAcls": true,
+      "BlockPublicPolicy": true,
+      "RestrictPublicBuckets": true
+    }
+  }
+}

@@ -1,0 +1,18 @@
+<div class="head">
+  <div>
+    <h1 data-icon="key">Claves de anonimización</h1>
+    <p class="lead">Versiones de la llave maestra en <strong id="env-label"></strong>. Cada versión es un secreto aparte que solo lee el rol del job: <strong>esta página nunca muestra valores</strong>.</p>
+  </div>
+</div>
+<section class="card">
+  <div class="row"><button class="btn btn--secondary" id="refresh" type="button" data-icon="refresh">Actualizar</button></div>
+  <div id="state" aria-live="polite"></div>
+</section>
+<section class="card">
+  <h2 id="create-title" data-icon="key">Crear versión de llave</h2>
+  <p class="hint" id="create-hint"></p>
+  <div id="sim" aria-live="polite"></div>
+  <label for="typed" data-icon="edit">Para confirmar, escriba el nombre del proyecto (<strong id="proj"></strong>) · ambiente <strong id="env2"></strong> · cuenta <strong id="acct"></strong></label>
+  <input id="typed" autocomplete="off">
+  <div class="actions"><button class="btn" id="create" type="button" data-icon="key">Crear versión</button></div>
+</section>

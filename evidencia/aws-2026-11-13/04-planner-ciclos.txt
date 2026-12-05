@@ -1,0 +1,33 @@
+Hora UTC (2026-11-13/14), resumen del ciclo y duración de la Lambda
+00:03:36Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=1.8s memoria=105MB
+00:03:38Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=0.2s memoria=106MB
+00:03:55Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=0.4s memoria=106MB
+00:04:11Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=0.8s memoria=106MB
+00:11:54Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=2.3s memoria=106MB
+00:18:05Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=2.0s memoria=106MB
+00:18:09Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=0.4s memoria=106MB
+00:24:07Z candidatos=6    ejecuciones=2   bloqueadas=0 errores_config=0  duración=3.9s memoria=106MB
+00:29:31Z candidatos=2    ejecuciones=1   bloqueadas=0 errores_config=0  duración=2.2s memoria=107MB
+00:33:04Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=1.1s memoria=108MB
+00:48:06Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=2.6s memoria=106MB
+01:03:13Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=10.1s memoria=107MB
+01:07:12Z candidatos=357  ejecuciones=15  bloqueadas=0 errores_config=0  duración=65.0s memoria=109MB
+01:16:52Z candidatos=3    ejecuciones=1   bloqueadas=0 errores_config=0  duración=7.5s memoria=107MB
+01:18:39Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=36.0s memoria=108MB
+01:32:22Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=7.8s memoria=107MB
+01:32:30Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=6.3s memoria=108MB
+01:32:36Z candidatos=1    ejecuciones=0   bloqueadas=0 errores_config=0  duración=5.8s memoria=108MB
+01:32:57Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=6.9s memoria=107MB
+01:33:14Z candidatos=2    ejecuciones=1   bloqueadas=0 errores_config=0  duración=11.8s memoria=108MB
+01:35:22Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=5.3s memoria=109MB
+01:35:42Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=5.7s memoria=109MB
+01:36:59Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=5.3s memoria=110MB
+01:37:06Z candidatos=1    ejecuciones=0   bloqueadas=0 errores_config=0  duración=5.5s memoria=110MB
+01:37:13Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=5.2s memoria=110MB
+01:37:19Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=5.6s memoria=110MB
+01:44:23Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=12.6s memoria=107MB
+01:44:32Z (sin línea de ciclo: invocación de evento o rechazada)  duración=5.1s memoria=108MB
+01:47:36Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=5.5s memoria=109MB
+01:47:55Z candidatos=1    ejecuciones=0   bloqueadas=0 errores_config=0  duración=5.5s memoria=110MB
+01:48:05Z candidatos=1    ejecuciones=1   bloqueadas=0 errores_config=0  duración=5.9s memoria=110MB
+01:48:18Z candidatos=0    ejecuciones=0   bloqueadas=0 errores_config=0  duración=12.1s memoria=110MB

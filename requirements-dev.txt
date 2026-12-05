@@ -1,0 +1,10 @@
+# Dependencias para ejecutar todas las pruebas y linters (Python 3.12 recomendado; el job requiere además Java 17/21)
+pyyaml>=6,<7
+jsonschema>=4.18,<5
+# boto3/botocore fijos: con botocore 1.44.18 moto no simula CreateWorkGroup de Athena y fallan 16 pruebas del CLI
+boto3==1.44.3
+botocore==1.44.3
+moto[s3,athena,glue,events,lambda]>=5,<6
+pyspark==3.5.3
+cfn-lint>=1.0,<2
+pyflakes>=3,<4

@@ -1,0 +1,621 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: cg3 - modulo de anonimizacion por ambiente (buckets staging/analytics, llaves KMS, roles, catalogo, alertas)
+
+# Cimientos (fase 0) + Lambda `cg3-anon-trigger`, su schedule de reconciliacion y la regla de eventos de marcadores (corte 1C).
+# Requisito: `cg3 anon bootstrap` sube antes cg3/code/anon/{anon_trigger.zip,cg3anon.zip,cg3_anon.py} a artifacts.
+#
+# Independiente de la ingesta: no usa nada de `cg3-<proyecto>-<env>` salvo los buckets (por nombre). Los buckets staging,
+# analytics y logs-qa se crean aqui solo si el parametro lo indica; si ya existen, dejar en 'false'.
+# Los secretos de llave NO los crea este stack: los crea `cg3 anon keys init|rotate` (bytes aleatorios que nadie ve, un secreto por
+# version) y por eso desinstalar el stack nunca los borra (sin ellos, los tokens ya publicados no se pueden reproducir).
+
+Rules:
+  AtLeastOneSourceLayer:
+    Assertions:
+      - Assert: !Or [!Equals [!Ref EnableLandingSource, "true"], !Equals [!Ref EnableStagingSource, "true"]]
+        AssertDescription: Habilite al menos una capa de origen (landing o staging)
+
+Parameters:
+  Project:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$"
+  Env:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{1,8}$"
+  ArtifactsBucketName:
+    Type: String
+    Description: Bucket de artefactos y configuracion (ya existe; lo crea `cg3 bootstrap`)
+  LandingBucketName:
+    Type: String
+  StagingBucketName:
+    Type: String
+  AnalyticsBucketName:
+    Type: String
+  LogsBucketName:
+    Type: String
+    Description: Bucket de logs, estado y metricas (compartido con la ingesta)
+  AnalyticsDbName:
+    Type: String
+    Description: Base de Glue para las tablas de analytics
+  AnonMetricsDbName:
+    Type: String
+    Description: Base de Glue para las tablas de métricas de la anonimización (infra/anon_metrics_tables.sql)
+  SecretName:
+    Type: String
+    Description: Prefijo de los secretos de llave en Secrets Manager, UNO POR VERSION (<prefijo>/1, /2...); lo calcula el CLI y los crea `cg3 anon keys init|rotate`
+  EnableLandingSource:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: El job y el trigger pueden leer la capa landing (camino 1)
+  EnableStagingSource:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: El job y el trigger pueden leer la capa staging (camino 2)
+  CreateStagingBucket:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+  CreateAnalyticsBucket:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+  CreateLogsBucket:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Correo para alertas SNS de la anonimizacion (opcional)
+  ReconcileMinutes:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Cada cuantos minutos el reconcile revisa las capas de origen (garantia; los eventos de marcador solo aceleran)
+  AnonTriggerCodeKey:
+    Type: String
+    Default: cg3/code/anon/anon_trigger.zip
+  EnableMarkerRule:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Regla EventBridge de marcadores (los buckets de origen deben tener EventBridge habilitado; sin el, el reconcile cubre)
+
+Conditions:
+  ReadLanding: !Equals [!Ref EnableLandingSource, "true"]
+  ReadStaging: !Equals [!Ref EnableStagingSource, "true"]
+  MakeStaging: !Equals [!Ref CreateStagingBucket, "true"]
+  MakeAnalytics: !Equals [!Ref CreateAnalyticsBucket, "true"]
+  MakeLogs: !Equals [!Ref CreateLogsBucket, "true"]
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  MarkerRule: !Equals [!Ref EnableMarkerRule, "true"]
+  BothLayers: !And [!Condition ReadLanding, !Condition ReadStaging]
+
+Resources:
+  # ---------------------------------------------------------------- llaves
+  # Llave del secreto maestro. Dos capas:
+  #  1) esta politica: nadie salvo el rol del job puede usar la llave DIRECTAMENTE para descifrar (Deny explicito, alcanza a
+  #     administradores de IAM y a la cuenta raiz); a traves de Secrets Manager si se permite, porque crear o actualizar un
+  #     secreto con una CMK exige Decrypt y `cg3 anon keys init|rotate` lo hace;
+  #  2) la politica de recurso del SECRETO (la aplica `cg3 anon keys init`, fase 1): Deny de GetSecretValue salvo el rol del job.
+  # Quien puede cambiar estas politicas puede reabrir el acceso: es el limite de KMS y de Secrets Manager.
+  SecretKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain          # borrar la CMK dejaría ilegibles las llaves (y los datos ya publicados no se podrían reproducir)
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub cg3 anonimizacion ${Project}-${Env} - cifra el secreto maestro de llaves
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountManagesThroughIam
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: DirectDecryptOnlyForTheJobRole
+            Effect: Deny
+            Principal: {AWS: "*"}
+            Action: ["kms:Decrypt", "kms:ReEncrypt*"]
+            Resource: "*"
+            Condition:
+              ArnNotEquals:
+                "aws:PrincipalArn": !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cg3-anon-job-${Project}-${Env}"
+              StringNotEquals:
+                "kms:ViaService": !Sub "secretsmanager.${AWS::Region}.amazonaws.com"
+
+  SecretKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/cg3-${Project}-${Env}-anon
+      TargetKeyId: !Ref SecretKey
+
+  # Llave de datos de staging y analytics: se usa a traves de S3 por principales de la cuenta; el acceso real lo decide S3/IAM.
+  DataKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain          # cifra los buckets staging y analytics (que también se conservan): sin ella los datos no se leen
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: !Sub cg3 anonimizacion ${Project}-${Env} - cifra los buckets staging y analytics
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AccountManagesThroughIam
+            Effect: Allow
+            Principal: {AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"}
+            Action: "kms:*"
+            Resource: "*"
+          - Sid: UseThroughS3InThisAccount
+            Effect: Allow
+            Principal: {AWS: "*"}
+            Action: ["kms:Decrypt", "kms:Encrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
+            Resource: "*"
+            Condition:
+              StringEquals:
+                "kms:CallerAccount": !Ref AWS::AccountId
+                "kms:ViaService": !Sub s3.${AWS::Region}.amazonaws.com
+
+  DataKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub alias/cg3-${Project}-${Env}-anon-data
+      TargetKeyId: !Ref DataKey
+
+  # ---------------------------------------------------------------- buckets
+  StagingBucket:
+    Type: AWS::S3::Bucket
+    Condition: MakeStaging
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref StagingBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault: {SSEAlgorithm: "aws:kms", KMSMasterKeyID: !GetAtt DataKey.Arn}
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      VersioningConfiguration: {Status: Enabled}
+      NotificationConfiguration:
+        EventBridgeConfiguration: {EventBridgeEnabled: true}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: abort-multipart, Status: Enabled, AbortIncompleteMultipartUpload: {DaysAfterInitiation: 7}}
+          - {Id: noncurrent, Status: Enabled, NoncurrentVersionExpiration: {NoncurrentDays: 30}}
+
+  AnalyticsBucket:
+    Type: AWS::S3::Bucket
+    Condition: MakeAnalytics
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref AnalyticsBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault: {SSEAlgorithm: "aws:kms", KMSMasterKeyID: !GetAtt DataKey.Arn}
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      VersioningConfiguration: {Status: Enabled}
+      NotificationConfiguration:
+        EventBridgeConfiguration: {EventBridgeEnabled: true}
+      LifecycleConfiguration:
+        Rules:
+          # area de trabajo de Write-Audit-Publish: nunca se publica desde aqui, solo se audita
+          - {Id: work-area, Status: Enabled, Prefix: _cg3_work/, ExpirationInDays: 3}
+          - {Id: abort-multipart, Status: Enabled, AbortIncompleteMultipartUpload: {DaysAfterInitiation: 7}}
+          - {Id: noncurrent, Status: Enabled, NoncurrentVersionExpiration: {NoncurrentDays: 30}}
+
+  LogsBucket:
+    Type: AWS::S3::Bucket
+    Condition: MakeLogs
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref LogsBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: athena-results, Status: Enabled, Prefix: cg3/athena-results/, ExpirationInDays: 7}
+          - {Id: spark-ui, Status: Enabled, Prefix: cg3/spark-ui/, ExpirationInDays: 30}
+          - {Id: anon-batches, Status: Enabled, Prefix: cg3/anon/batches/, ExpirationInDays: 90}
+
+  # Solo TLS en los buckets que crea este stack
+  StagingBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: MakeStaging
+    Properties:
+      Bucket: !Ref StagingBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub arn:${AWS::Partition}:s3:::${StagingBucketName}
+              - !Sub arn:${AWS::Partition}:s3:::${StagingBucketName}/*
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  LogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: MakeLogs
+    Properties:
+      Bucket: !Ref LogsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}
+              - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}/*
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  AnalyticsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: MakeAnalytics
+    Properties:
+      Bucket: !Ref AnalyticsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub arn:${AWS::Partition}:s3:::${AnalyticsBucketName}
+              - !Sub arn:${AWS::Partition}:s3:::${AnalyticsBucketName}/*
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+
+  # ---------------------------------------------------------------- alertas y reintentos
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub cg3-anon-alerts-${Project}-${Env}
+
+  AlertsSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  AlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: events.amazonaws.com}
+            Action: sns:Publish
+            Resource: !Ref AlertsTopic
+            Condition:
+              ArnEquals: {"aws:SourceArn": !GetAtt GlueFailureRule.Arn}
+
+  GlueFailureRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub cg3-anon-glue-failures-${Project}-${Env}
+      Description: Falla de jobs cg3_anon -> SNS
+      EventPattern:
+        source: [aws.glue]
+        detail-type: [Glue Job State Change]
+        detail:
+          jobName: [{prefix: cg3_anon_}]
+          state: [FAILED, TIMEOUT, ERROR]
+      Targets:
+        - {Id: sns, Arn: !Ref AlertsTopic}
+
+  # Eventos que la Lambda de trigger no pudo procesar (el reconcile los recupera igualmente)
+  TriggerDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub cg3-anon-dlq-${Project}-${Env}
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+
+  # ---------------------------------------------------------------- catalogo
+  AnalyticsDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref AnalyticsDbName
+        Description: Tablas de analytics (datos anonimizados) de cg3
+
+  AnonWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Sub cg3-anon-wg-${Project}-${Env}
+      State: ENABLED
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        ResultConfiguration:
+          OutputLocation: !Sub s3://${LogsBucketName}/cg3/athena-results/
+
+  AnonMetricsDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref AnonMetricsDbName
+        Description: Metricas de la anonimizacion de cg3
+
+  # ---------------------------------------------------------------- roles
+  # Job de Glue: lee SOLO las capas habilitadas, escribe SOLO analytics, y es el unico que puede leer el secreto maestro.
+  AnonJobRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cg3-anon-job-${Project}-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: glue.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: cg3-anon-job
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: GlueLogs
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-glue/*
+              - Sid: GlueMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition: {StringEquals: {"cloudwatch:namespace": Glue}}
+              - Sid: ReadCode
+                Effect: Allow
+                Action: [s3:GetObject]
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/cg3/code/*
+              - !If
+                - ReadLanding
+                - Sid: ReadLanding
+                  Effect: Allow
+                  Action: [s3:GetObject, s3:ListBucket]
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:s3:::${LandingBucketName}
+                    - !Sub arn:${AWS::Partition}:s3:::${LandingBucketName}/*
+                - !Ref AWS::NoValue
+              - !If
+                - ReadStaging
+                - Sid: ReadStaging
+                  Effect: Allow
+                  Action: [s3:GetObject, s3:ListBucket]
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:s3:::${StagingBucketName}
+                    - !Sub arn:${AWS::Partition}:s3:::${StagingBucketName}/*
+                - !Ref AWS::NoValue
+              - Sid: WriteAnalytics
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:ListBucket, s3:GetBucketLocation]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${AnalyticsBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${AnalyticsBucketName}/*
+              # Solo su espacio de estado y sus tablas de metricas: no puede tocar el estado de la ingesta (cg3/state, cg3/locks...)
+              - Sid: LogsQa
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:ListBucket]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}/cg3/anon/*
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}/cg3/metrics/anon_*
+              - Sid: ReadMasterSecret
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${SecretName}/*
+              - Sid: DecryptMasterSecret
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: !GetAtt SecretKey.Arn
+                Condition:
+                  StringEquals: {"kms:ViaService": !Sub "secretsmanager.${AWS::Region}.amazonaws.com"}
+              - Sid: UseDataKey
+                Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:DescribeKey]
+                Resource: !GetAtt DataKey.Arn
+              - Sid: Publish
+                Effect: Allow
+                Action: events:PutEvents
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default
+              - Sid: Alerts
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertsTopic
+
+  # Lambda de trigger (fase 1): descubre particiones listas y lanza el job. NUNCA toca el secreto ni escribe analytics.
+  AnonTriggerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cg3-anon-trigger-${Project}-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: cg3-anon-trigger
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ConfigRead
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetObject]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/cg3/config/anonimizaciones/*
+              # Solo lista las capas y lee los marcadores (el contenido de los datos no le hace falta)
+              - !If
+                - ReadLanding
+                - Sid: LandingMarkers
+                  Effect: Allow
+                  Action: [s3:ListBucket, s3:GetObject]
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:s3:::${LandingBucketName}
+                    - !Sub arn:${AWS::Partition}:s3:::${LandingBucketName}/*_SUCCESS
+                - !Ref AWS::NoValue
+              - !If
+                - ReadStaging
+                - Sid: StagingMarkers
+                  Effect: Allow
+                  Action: [s3:ListBucket, s3:GetObject]
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:s3:::${StagingBucketName}
+                    - !Sub arn:${AWS::Partition}:s3:::${StagingBucketName}/*_SUCCESS
+                - !Ref AWS::NoValue
+              - Sid: StateReadWrite
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}/cg3/anon/*
+              - Sid: GlueReadJobs
+                Effect: Allow
+                Action: glue:GetJob
+                Resource: !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/cg3_anon_*
+              - Sid: GlueCreateOwnJobs
+                Effect: Allow
+                Action: [glue:CreateJob, glue:TagResource]
+                Resource: !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/cg3_anon_*
+                Condition:
+                  StringEquals:
+                    "aws:RequestTag/cg3:project": !Ref Project
+                    "aws:RequestTag/cg3:env": !Ref Env
+              - Sid: GlueRunOwnJobs
+                Effect: Allow
+                Action: glue:StartJobRun
+                Resource: !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/cg3_anon_*
+                Condition:
+                  StringEquals:
+                    "aws:ResourceTag/cg3:project": !Ref Project
+                    "aws:ResourceTag/cg3:env": !Ref Env
+              - Sid: PassGlueRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt AnonJobRole.Arn
+                Condition: {StringEquals: {"iam:PassedToService": glue.amazonaws.com}}
+              - Sid: Dlq
+                Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt TriggerDlq.Arn
+              - Sid: Alerts
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertsTopic
+
+  # ---------------------------------------------------------------- trigger
+  AnonSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cg3-anon-scheduler-${Project}-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: scheduler.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: invoke-anon-trigger
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "lambda:InvokeFunction", Resource: !GetAtt AnonTriggerFunction.Arn}
+
+  AnonTriggerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub cg3-anon-trigger-${Project}-${Env}
+      Runtime: python3.12
+      Handler: cg3anon.handler.lambda_handler
+      Role: !GetAtt AnonTriggerRole.Arn
+      Timeout: 300
+      MemorySize: 512
+      ReservedConcurrentExecutions: 1      # un solo ciclo a la vez: evita carreras entre disparos
+      DeadLetterConfig:
+        TargetArn: !GetAtt TriggerDlq.Arn
+      Code:
+        S3Bucket: !Ref ArtifactsBucketName
+        S3Key: !Ref AnonTriggerCodeKey
+      Environment:
+        Variables:
+          CG3_PROJECT: !Ref Project
+          CG3_ENV: !Ref Env
+          CG3_BUCKETS: !Sub '{"artifacts":"${ArtifactsBucketName}","landing":"${LandingBucketName}","staging":"${StagingBucketName}","analytics":"${AnalyticsBucketName}","logs_qa":"${LogsBucketName}"}'
+          CG3_ANON_JOB_ROLE_ARN: !GetAtt AnonJobRole.Arn
+          CG3_ANON_ALERTS_TOPIC_ARN: !Ref AlertsTopic
+          CG3_ANON_LAYERS: !If [BothLayers, "landing,staging", !If [ReadLanding, "landing", "staging"]]
+
+  AnonReconcile:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub cg3-anon-reconcile-${Project}-${Env}
+      Description: Reconcile de la anonimizacion (revisa landing y staging; la garantia frente a eventos perdidos)
+      FlexibleTimeWindow: {Mode: "OFF"}
+      ScheduleExpression: !Sub rate(${ReconcileMinutes} minutes)
+      Target:
+        Arn: !GetAtt AnonTriggerFunction.Arn
+        RoleArn: !GetAtt AnonSchedulerRole.Arn
+        Input: '{"source": "cg3.anon.reconcile"}'
+
+  # `_SUCCESS` es sufijo de `_CG3_SUCCESS`: una sola regla cubre los dos marcadores
+  AnonMarkerRule:
+    Type: AWS::Events::Rule
+    Condition: MarkerRule
+    Properties:
+      Name: !Sub cg3-anon-marker-${Project}-${Env}
+      Description: Marcador de particion lista en landing o staging -> trigger de anonimizacion
+      EventPattern:
+        source: [aws.s3]
+        detail-type: [Object Created]
+        detail:
+          bucket:
+            name:
+              - !If [ReadLanding, !Ref LandingBucketName, !Ref "AWS::NoValue"]
+              - !If [ReadStaging, !Ref StagingBucketName, !Ref "AWS::NoValue"]
+          object:
+            key:
+              - suffix: _SUCCESS
+      Targets:
+        - {Id: trigger, Arn: !GetAtt AnonTriggerFunction.Arn}
+
+  AnonMarkerPermission:
+    Type: AWS::Lambda::Permission
+    Condition: MarkerRule
+    Properties:
+      FunctionName: !Ref AnonTriggerFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt AnonMarkerRule.Arn
+
+Outputs:
+  AnonTriggerFunctionName:
+    Value: !Ref AnonTriggerFunction
+  AnonJobRoleArn:
+    Value: !GetAtt AnonJobRole.Arn
+  AnonTriggerRoleArn:
+    Value: !GetAtt AnonTriggerRole.Arn
+  SecretKeyArn:
+    Value: !GetAtt SecretKey.Arn
+  DataKeyArn:
+    Value: !GetAtt DataKey.Arn
+  AnalyticsDatabaseName:
+    Value: !Ref AnalyticsDatabase
+  AnonMetricsDatabaseName:
+    Value: !Ref AnonMetricsDatabase
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
+  TriggerDlqUrl:
+    Value: !Ref TriggerDlq

@@ -1,0 +1,26 @@
+<h1 data-icon="code">Editor YAML</h1>
+<p class="lead">Edición directa de la config de una ingesta. Para una ingesta nueva, pegue el YAML (por ejemplo el generado con <code>cg3 init</code>);
+  para editar una ya desplegada, escriba su tabla y pulse «Cargar de S3». Ambiente: <strong id="env-label"></strong>.</p>
+<div class="split">
+  <section class="card">
+    <h2 data-icon="code">config.yaml</h2>
+    <label for="tabla" data-icon="table">Tabla en S3 (vacío = nueva)</label>
+    <div class="row">
+      <input id="tabla" placeholder="ventas_diarias" autocomplete="off">
+      <button class="btn btn--secondary" id="load" type="button" data-icon="download">Cargar de S3</button>
+    </div>
+    <label for="yaml" class="mt" data-icon="code">YAML</label>
+    <textarea id="yaml" spellcheck="false"></textarea>
+    <div class="actions">
+      <button class="btn btn--secondary" id="validate" type="button" data-icon="checkCircle">Validar</button>
+      <button class="btn btn--secondary" id="plan" type="button" data-icon="list">Plan</button>
+      <button class="btn btn--secondary" id="dry" type="button" data-icon="flask">Simular deploy</button>
+      <button class="btn" id="deploy" type="button" data-icon="rocket">Desplegar</button>
+    </div>
+  </section>
+  <section class="card">
+    <h2 data-icon="list">Resultado</h2>
+    <div id="status" class="status" role="status"></div>
+    <pre class="out" id="out">Aún no hay resultados.</pre>
+  </section>
+</div>

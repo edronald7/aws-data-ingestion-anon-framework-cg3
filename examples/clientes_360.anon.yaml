@@ -1,0 +1,48 @@
+# Ejemplo de anonimización (docs/13): dataset curado en `staging` -> `analytics`.
+# Se despliega con `cg3 anon deploy` y vive en s3://<proyecto>-artifacts-<env>/cg3/config/anonimizaciones/clientes_360/config.yaml
+version: 1
+nombre: clientes_360
+descripcion: Clientes curados, con identificadores seudonimizados
+owner: equipo-datos@acme.example
+tags:
+  centro_costo: CC-0001
+  owner: equipo-datos
+  unidad: datos
+  tipo: anonimizacion
+  proyecto_global: acme-lake
+  proyecto: clientes
+
+source:
+  layer: staging                # landing (camino 1: viene de la ingesta) | staging (camino 2: lo deja la curación externa)
+  prefix: clientes_360
+  partitions: [periodo]         # carpetas Hive: clientes_360/periodo=2025-06-01/
+  marker: _SUCCESS              # lo escribe la curación AL FINAL de cada partición
+
+target:
+  prefix: clientes_360          # en el bucket analytics del proyecto
+  catalog: {table: clientes_360}
+
+privacy:
+  key_version: 1                # versión fija de la llave maestra (rotar = subir este número y reprocesar)
+  on_unlisted_column: drop      # lista blanca: lo que no figura aquí no llega a analytics
+
+# `type` es el tipo del ORIGEN: crea la tabla de analytics (keep lo conserva; redact y hash salen como string) y el job falla si el
+# origen lo cambia. `cg3 anon init --from-ingesta|--from-sample` lo completa.
+columns:
+  - {name: documento, action: hash, domain: persona_id, normalizer: alnum_upper, classification: pii, type: string}
+  - {name: email, action: hash, domain: email, normalizer: email, classification: pii, type: string}
+  - name: telefono
+    action: hash
+    domain: telefono
+    normalizer: {type: phone, default_country_code: "51", national_length: 9}
+    classification: pii
+    type: string
+  - {name: segmento, action: redact, value: "***", classification: interno, type: string}
+  - {name: direccion, action: drop, classification: pii, type: string}
+  - {name: monto_total, action: keep, classification: interno, type: double}
+  - {name: periodo, action: keep, type: date}          # la partición (va en la ruta, no en los archivos): su tipo para la tabla
+
+quality:
+  leak_scan: warn
+alerts: {on_failure: true, on_rule_violation: true}
+compute: {worker_type: G.1X, max_workers: 4, timeout_min: 60}

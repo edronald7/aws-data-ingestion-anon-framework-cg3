@@ -1,0 +1,75 @@
+version: 1
+tabla: ventas_diarias
+descripcion: Ventas diarias por canal
+owner: equipo-analytics
+tags:
+  centro_costo: cc-1234
+  owner: equipo-analytics
+  unidad: analytics
+  tipo: iniciativa
+  proyecto_global: datalab
+  proyecto: ingesta datalab
+
+source:
+  prefix: ventas_diarias/
+  layout: "{periodo:YYYYMMDD}/"          # carpeta por fecha con N archivos dentro
+  formats: [csv]                         # también: txt, parquet, json
+  include_glob: "*.csv.gz"
+  ready_marker: _SUCCESS                 # opcional; si falta se usa quiet_minutes
+  quiet_minutes: 15
+
+format:
+  separator: "|"
+  encoding: UTF-8
+  header: true
+  compression: auto
+  null_values: ["", "NULL", "\\N"]
+  date_format: yyyy-MM-dd
+
+schema:
+  - {name: id_venta,    type: bigint,        nullable: false}
+  - {name: cod_cliente, type: string}
+  - {name: monto,       type: "decimal(18,2)"}
+  - {name: fecha_venta, type: date}
+  - {name: canal,       type: string}
+schema_drift: fail
+
+partitions:
+  - {name: periodo, type: date, from: path}
+
+target:
+  prefix: ventas_diarias/
+  format: parquet
+  compression: snappy
+  mode: overwrite_partition
+  add_ingest_date: true
+  catalog: {table: ventas_diarias}        # la base es la de landing del proyecto; override: database: mi_base
+
+quality:
+  profile: full
+  on_violation: warn
+  rules:
+    - {type: row_count, min: 1000}
+    - {type: row_count_delta, max_pct: 40, window: 7}
+    - {type: rejected_pct, max: 1.0}
+    - {type: null_pct, column: cod_cliente, max: 0.5}
+    - {type: range, column: monto, min: 0}
+    - {type: unique, column: id_venta}
+    - {type: schema_match}
+
+alerts:
+  on_failure: true
+  on_rule_violation: true
+
+schedule:
+  cron: "cron(0 6 * * ? *)"
+  timezone: America/Santiago
+  enabled: true
+
+compute:
+  min_workers: 2
+  max_workers: 40
+  execution_class: STANDARD
+  timeout_min: 120
+  dedicated_run: false
+  priority: normal

@@ -1,0 +1,427 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: cg3 - infraestructura base por ambiente (Planner, roles, SNS, ciclo, Glue DBs, Athena)
+
+# Pre-requisito: el bucket de artefactos (<proyecto>-artifacts-<env>) lo crea `cg3 bootstrap` (versioning + cifrado) y
+# sube a el planner.zip, cg3job.zip y cg3_ingest.py antes de crear este stack.
+# Los buckets input / landing / logs-qa se crean aqui solo si el parametro lo indica; si ya existen, dejar en 'false'.
+
+Parameters:
+  Project:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$"
+    Description: Prefijo de recursos y buckets (3-24 caracteres; minúsculas, dígitos y guiones)
+  Env:
+    Type: String
+    AllowedPattern: "^[a-z0-9]{1,8}$"
+    Description: Ambiente (dev, prd)
+  ArtifactsBucketName:
+    Type: String
+    Description: Bucket de artefactos y configuración (lo crea `cg3 bootstrap`, no este stack)
+  InputBucketName:
+    Type: String
+    Description: Bucket de entrada (nombre completo)
+  LandingBucketName:
+    Type: String
+    Description: Bucket de landing (nombre completo)
+  LogsBucketName:
+    Type: String
+    Description: Bucket de logs, estado y métricas (nombre completo)
+  LandingDbName:
+    Type: String
+    Description: Base de Glue para las tablas de landing
+  MetricsDbName:
+    Type: String
+    Description: Base de Glue para las tablas de métricas
+  CreateInputBucket:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+  CreateLandingBucket:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+  CreateLogsBucket:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+  PlannerCycleMinutes:
+    Type: Number
+    Default: 15
+    MinValue: 1
+  PlannerCodeKey:
+    Type: String
+    Default: cg3/code/planner/planner.zip
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Correo para alertas SNS (opcional)
+  EnableReadyMarkerRule:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: Regla EventBridge para marcadores _SUCCESS (el bucket input debe tener EventBridge habilitado)
+  ArtifactsAdminArns:
+    Type: CommaDelimitedList
+    Description: ARNs de los roles/usuarios que pueden escribir cg3/code/* y cg3/infra/* en el bucket de artefactos (lo calcula el CLI; incluye al que despliega y a la cuenta raíz)
+  ReadyMarkerName:
+    Type: String
+    Default: _SUCCESS
+  RejectedRetentionDays:
+    Type: Number
+    Default: 30
+
+Conditions:
+  MakeInput: !Equals [!Ref CreateInputBucket, "true"]
+  MakeLanding: !Equals [!Ref CreateLandingBucket, "true"]
+  MakeLogs: !Equals [!Ref CreateLogsBucket, "true"]
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  MarkerRule: !Equals [!Ref EnableReadyMarkerRule, "true"]
+
+Resources:
+  # ---------------------------------------------------------------- buckets
+  InputBucket:
+    Type: AWS::S3::Bucket
+    Condition: MakeInput
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref InputBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      NotificationConfiguration:
+        EventBridgeConfiguration: {EventBridgeEnabled: true}
+
+  LandingBucket:
+    Type: AWS::S3::Bucket
+    Condition: MakeLanding
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref LandingBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+
+  LogsBucket:
+    Type: AWS::S3::Bucket
+    Condition: MakeLogs
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref LogsBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      LifecycleConfiguration:
+        Rules:
+          # rechazados: contienen datos sin anonimizar, retencion corta
+          - {Id: rejected, Status: Enabled, Prefix: cg3/rejected/, ExpirationInDays: !Ref RejectedRetentionDays}
+          - {Id: athena-results, Status: Enabled, Prefix: cg3/athena-results/, ExpirationInDays: 7}
+          - {Id: spark-ui, Status: Enabled, Prefix: cg3/spark-ui/, ExpirationInDays: 30}
+          - {Id: batches, Status: Enabled, Prefix: cg3/batches/, ExpirationInDays: 90}
+
+  # ---------------------------------------------------------------- protección del código desplegado
+  # Glue y la Lambda ejecutan lo que haya en cg3/code/*: solo los administradores de la plataforma pueden escribirlo.
+  # Los data engineers solo necesitan cg3/config/* (ver docs/04 §5).
+  ArtifactsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactsBucketName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ProtectCodeAndTemplates
+            Effect: Deny
+            Principal: "*"
+            Action: [s3:PutObject, s3:DeleteObject, s3:DeleteObjectVersion]
+            Resource:
+              - !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/cg3/code/*
+              - !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/cg3/infra/*
+            Condition:
+              ArnNotLike:
+                "aws:PrincipalArn": !Ref ArtifactsAdminArns
+          - Sid: ProtectThisPolicy
+            Effect: Deny
+            Principal: "*"
+            Action: [s3:PutBucketPolicy, s3:DeleteBucketPolicy]
+            Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}
+            Condition:
+              ArnNotLike:
+                "aws:PrincipalArn": !Ref ArtifactsAdminArns
+
+  # ---------------------------------------------------------------- alertas
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub cg3-alerts-${Project}-${Env}
+
+  AlertsSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  AlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: events.amazonaws.com}
+            Action: sns:Publish
+            Resource: !Ref AlertsTopic
+
+  GlueFailureRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub cg3-glue-failures-${Project}-${Env}
+      Description: Falla de jobs cg3_ingest -> SNS
+      EventPattern:
+        source: [aws.glue]
+        detail-type: [Glue Job State Change]
+        detail:
+          jobName: [{prefix: cg3_ingest_}]
+          state: [FAILED, TIMEOUT, ERROR]
+      Targets:
+        - {Id: sns, Arn: !Ref AlertsTopic}
+
+  # ---------------------------------------------------------------- catalogo y Athena
+  LandingDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref LandingDbName
+        Description: Tablas landing de cg3
+
+  MetricsDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref MetricsDbName
+        Description: Metricas y calidad de cg3
+
+  AthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Sub cg3-${Project}-${Env}
+      State: ENABLED
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        ResultConfiguration:
+          OutputLocation: !Sub s3://${LogsBucketName}/cg3/athena-results/
+
+  # ---------------------------------------------------------------- roles
+  GlueJobRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cg3-glue-job-${Project}-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: glue.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: cg3-glue-job
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Mínimo privilegio: el job NO usa el catálogo de Glue (escribe parquet por ruta de S3), así que no se
+              # adjunta la política administrada de servicio de Glue (glue:* sobre todo). Solo logs y métricas del propio servicio.
+              - Sid: GlueLogs
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws-glue/*
+              - Sid: GlueMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "cloudwatch:namespace": Glue
+              - Sid: ReadInput
+                Effect: Allow
+                Action: [s3:GetObject, s3:ListBucket]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${InputBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${InputBucketName}/*
+              - Sid: ReadCode
+                Effect: Allow
+                Action: [s3:GetObject]
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/cg3/code/*
+              - Sid: WriteLanding
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:ListBucket, s3:GetBucketLocation]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${LandingBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${LandingBucketName}/*
+              - Sid: LogsQa
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:ListBucket]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}/cg3/*
+              - Sid: Publish
+                Effect: Allow
+                Action: [events:PutEvents]
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:event-bus/default
+              - Sid: Alerts
+                Effect: Allow
+                Action: [sns:Publish]
+                Resource: !Ref AlertsTopic
+
+  PlannerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cg3-planner-${Project}-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: cg3-planner
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InputRead
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetObject]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${InputBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${InputBucketName}/*
+              - Sid: ConfigRead
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetObject]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${ArtifactsBucketName}/cg3/config/*
+              - Sid: StateReadWrite
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}
+                  - !Sub arn:${AWS::Partition}:s3:::${LogsBucketName}/cg3/*
+              # Sin UpdateJob/GetJobRun (no se usan; UpdateJob permitiría cambiar el script de un job). El nombre del job
+              # no lleva el proyecto, así que el alcance se limita por los tags cg3:project y cg3:env.
+              - Sid: GlueReadJobs
+                Effect: Allow
+                Action: glue:GetJob
+                Resource: !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/cg3_ingest_*
+              - Sid: GlueCreateOwnJobs
+                Effect: Allow
+                Action: [glue:CreateJob, glue:TagResource]
+                Resource: !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/cg3_ingest_*
+                Condition:
+                  StringEquals:
+                    "aws:RequestTag/cg3:project": !Ref Project
+                    "aws:RequestTag/cg3:env": !Ref Env
+              - Sid: GlueRunOwnJobs
+                Effect: Allow
+                Action: glue:StartJobRun
+                Resource: !Sub arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:job/cg3_ingest_*
+                Condition:
+                  StringEquals:
+                    "aws:ResourceTag/cg3:project": !Ref Project
+                    "aws:ResourceTag/cg3:env": !Ref Env
+              - Sid: PassGlueRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt GlueJobRole.Arn
+                Condition: {StringEquals: {"iam:PassedToService": glue.amazonaws.com}}
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub cg3-scheduler-${Project}-${Env}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: scheduler.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: invoke-planner
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "lambda:InvokeFunction", Resource: !GetAtt PlannerFunction.Arn}
+
+  # ---------------------------------------------------------------- planner
+  PlannerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub cg3-planner-${Project}-${Env}
+      Runtime: python3.12
+      Handler: cg3planner.handler.lambda_handler
+      Role: !GetAtt PlannerRole.Arn
+      Timeout: 300
+      MemorySize: 512
+      ReservedConcurrentExecutions: 1      # un solo ciclo a la vez: evita carreras entre planificadores
+      Code:
+        S3Bucket: !Ref ArtifactsBucketName
+        S3Key: !Ref PlannerCodeKey
+      Environment:
+        Variables:
+          CG3_PROJECT: !Ref Project
+          CG3_ENV: !Ref Env
+          CG3_BUCKETS: !Sub '{"artifacts":"${ArtifactsBucketName}","input":"${InputBucketName}","landing":"${LandingBucketName}","logs_qa":"${LogsBucketName}"}'
+          CG3_GLUE_ROLE_ARN: !GetAtt GlueJobRole.Arn
+          CG3_ALERTS_TOPIC_ARN: !Ref AlertsTopic
+
+  PlannerCycle:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub cg3-planner-cycle-${Project}-${Env}
+      Description: Ciclo global del Planner
+      FlexibleTimeWindow: {Mode: "OFF"}
+      ScheduleExpression: !Sub rate(${PlannerCycleMinutes} minutes)
+      Target:
+        Arn: !GetAtt PlannerFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"source": "cg3.cycle"}'
+
+  ReadyMarkerRule:
+    Type: AWS::Events::Rule
+    Condition: MarkerRule
+    Properties:
+      Name: !Sub cg3-ready-marker-${Project}-${Env}
+      Description: Marcador de particion lista en input -> Planner (solo ingestas con priority alta)
+      EventPattern:
+        source: [aws.s3]
+        detail-type: [Object Created]
+        detail:
+          bucket:
+            name:
+              - !Ref InputBucketName
+          object:
+            key:
+              - suffix: !Sub /${ReadyMarkerName}
+      Targets:
+        - {Id: planner, Arn: !GetAtt PlannerFunction.Arn}
+
+  ReadyMarkerPermission:
+    Type: AWS::Lambda::Permission
+    Condition: MarkerRule
+    Properties:
+      FunctionName: !Ref PlannerFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ReadyMarkerRule.Arn
+
+Outputs:
+  PlannerFunctionName:
+    Value: !Ref PlannerFunction
+  GlueJobRoleArn:
+    Value: !GetAtt GlueJobRole.Arn
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
+  LandingDatabaseName:
+    Value: !Ref LandingDbName
+  MetricsDatabaseName:
+    Value: !Ref MetricsDbName

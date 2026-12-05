@@ -1,0 +1,5 @@
+tabla,particion,rule,columna,status,value,threshold,severity,run_id
+smoke_quality_fail,20250601,row_count,,VIOLATION,500.0,min=1000000 max=None,ERROR,cg3-20261114002404-8b301c1f-1
+smoke_quality_warn,20250601,unique,id,VIOLATION,99.0,0,WARN,cg3-20261114002404-8b301c1f-1
+smoke_quality_fail,20250601,row_count,,VIOLATION,500.0,min=1000000 max=None,ERROR,cg3-20261114002929-8b301c1f-1
+smoke_quality_fail,20250601,row_count,,VIOLATION,500.0,min=1000000 max=None,ERROR,cg3-20261114013303-8b301c1f-1

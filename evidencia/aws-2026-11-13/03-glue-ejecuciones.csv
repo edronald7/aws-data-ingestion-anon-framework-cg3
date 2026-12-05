@@ -1,0 +1,30 @@
+job,centro_costo,inicio_utc,estado,segundos,dpu_segundos,worker,workers,error
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 00:04:11,FAILED,303,374.0,G.1X,2,SystemExit: 0
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 00:11:54,SUCCEEDED,203,281.0,G.1X,2,
+cg3_ingest_98fb1dc1,cc-smoke-d,2026-11-14 00:24:06,FAILED,109,172.0,G.1X,2,RuntimeError: cg3: la ejecución terminó con tablas fallidas (PARTIAL o FAILED); ver batches/<run_id>/result.json
+cg3_ingest_98fb1dc1,cc-smoke-d,2026-11-14 00:24:07,SUCCEEDED,107,175.0,G.1X,2,
+cg3_ingest_98fb1dc1,cc-smoke-d,2026-11-14 00:29:31,FAILED,116,176.0,G.1X,2,RuntimeError: cg3: la ejecución terminó con tablas fallidas (PARTIAL o FAILED); ver batches/<run_id>/result.json
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:06:31,SUCCEEDED,411,747.0,G.1X,2,
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:06:33,SUCCEEDED,325,566.0,G.1X,2,
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:06:36,SUCCEEDED,397,721.0,G.1X,2,
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:06:39,SUCCEEDED,453,818.0,G.1X,2,
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:06:42,SUCCEEDED,413,738.0,G.1X,2,
+cg3_ingest_f609dcfd,cc-smoke-c,2026-11-14 01:06:45,SUCCEEDED,394,716.0,G.1X,2,
+cg3_ingest_f609dcfd,cc-smoke-c,2026-11-14 01:06:48,SUCCEEDED,368,671.0,G.1X,2,
+cg3_ingest_f609dcfd,cc-smoke-c,2026-11-14 01:06:51,SUCCEEDED,426,786.0,G.1X,2,
+cg3_ingest_f609dcfd,cc-smoke-c,2026-11-14 01:06:54,SUCCEEDED,410,741.0,G.1X,2,
+cg3_ingest_f609dcfd,cc-smoke-c,2026-11-14 01:06:56,SUCCEEDED,457,816.0,G.1X,2,
+cg3_ingest_b1ee12c5,cc-smoke-b,2026-11-14 01:06:59,SUCCEEDED,324,586.0,G.1X,2,
+cg3_ingest_b1ee12c5,cc-smoke-b,2026-11-14 01:07:01,SUCCEEDED,448,827.0,G.1X,2,
+cg3_ingest_b1ee12c5,cc-smoke-b,2026-11-14 01:07:04,SUCCEEDED,422,736.0,G.1X,2,
+cg3_ingest_b1ee12c5,cc-smoke-b,2026-11-14 01:07:07,SUCCEEDED,411,733.0,G.1X,2,
+cg3_ingest_b1ee12c5,cc-smoke-b,2026-11-14 01:07:10,SUCCEEDED,375,693.0,G.1X,2,
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:16:51,SUCCEEDED,163,279.0,G.1X,2,
+cg3_ingest_b1ee12c5,cc-smoke-b,2026-11-14 01:32:22,SUCCEEDED,143,242.0,G.1X,2,
+cg3_ingest_f609dcfd,cc-smoke-c,2026-11-14 01:32:30,SUCCEEDED,145,244.0,G.1X,2,
+cg3_ingest_b1ee12c5,cc-smoke-b,2026-11-14 01:32:57,STOPPED,71,196.0,G.1X,2,
+cg3_ingest_98fb1dc1,cc-smoke-d,2026-11-14 01:33:14,FAILED,101,161.0,G.1X,2,RuntimeError: cg3: la ejecución terminó con tablas fallidas (PARTIAL o FAILED); ver batches/<run_id>/result.json
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:35:42,STOPPED,7,60.0,G.1X,2,
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:37:19,SUCCEEDED,109,181.0,G.1X,2,
+cg3_ingest_98fb1dc1,cc-smoke-d,2026-11-14 01:44:23,SUCCEEDED,125,198.0,G.1X,2,
+cg3_ingest_8301573a,cc-smoke-a,2026-11-14 01:48:05,SUCCEEDED,118,198.0,G.1X,2,

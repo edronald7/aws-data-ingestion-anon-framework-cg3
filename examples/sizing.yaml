@@ -1,0 +1,32 @@
+# Valores iniciales (supuestos sin medir): calibrar con datos reales.
+version: 1
+planner_cycle_minutes: 15
+
+expansion_factor:        # bytes descomprimidos estimados = bytes de archivo x factor
+  csv: 1
+  txt: 1
+  csv.gz: 6
+  txt.gz: 6
+  parquet: 3
+
+tiers:                   # según bytes estimados de la ejecución (partición o suma del lote)
+  - {up_to_gb: 2,    worker_type: G.1X, workers: 2}
+  - {up_to_gb: 30,   worker_type: G.1X, workers: 20}
+  - {up_to_gb: 300,  worker_type: G.2X, workers: 60}
+  - {up_to_gb: null, worker_type: G.4X, workers: 100}
+
+batching:
+  dedicated_above_gb: 10        # partición mayor -> ejecución dedicada
+  max_tables: 25                # tablas por lote
+  max_gb: 20                    # GB estimados por lote
+  threads_per_run: 6            # tablas en paralelo dentro de una ejecución
+  max_workers_per_run: 60       # tope para lotes
+  max_runs_per_tag_group: 5     # MaxConcurrentRuns del job del grupo
+  max_runs_per_cycle: 20        # lanzamientos por ciclo del Planner
+
+retry:
+  max_attempts: 3               # intentos por partición con los mismos archivos (luego se detiene)
+  backoff_minutes: 60           # espera mínima entre intentos
+
+lock:
+  stale_margin_minutes: 15      # un lock se considera caído a timeout_min + este margen

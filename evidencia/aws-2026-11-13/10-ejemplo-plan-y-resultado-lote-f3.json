@@ -1,0 +1,299 @@
+{
+  "plan": {
+    "version": 1,
+    "run_id": "cg3-20261114002404-8b301c1f-1",
+    "env": "dev",
+    "job_name": "cg3_ingest_98fb1dc1",
+    "tags": {
+      "centro_costo": "cc-smoke-d",
+      "owner": "equipo-smoke",
+      "proyecto": "smoke",
+      "proyecto_global": "cg3",
+      "tipo": "prueba",
+      "unidad": "smoke"
+    },
+    "threads": 5,
+    "logs_bucket": "cg3-humo-logs-qa-dev",
+    "alerts_topic_arn": "arn:aws:sns:us-east-1:111111111111:cg3-alerts-cg3-humo-dev",
+    "mode": "lote",
+    "worker_type": "G.1X",
+    "workers": 2,
+    "metrics_db": "cg3_metrics_cg3_humo_dev",
+    "buckets": {
+      "input": "cg3-humo-input-dev",
+      "landing": "cg3-humo-landing-dev",
+      "logs_qa": "cg3-humo-logs-qa-dev"
+    },
+    "tables": [
+      {
+        "tabla": "smoke_alta",
+        "partition_key": "20250601",
+        "values": {
+          "periodo": "2025-06-01"
+        },
+        "files": [
+          {
+            "key": "smoke_alta/20250601/part-0001.csv.gz",
+            "size": 1698,
+            "etag": "521914ef3b4b885c45fe07fa6562a8c6"
+          },
+          {
+            "...": "2 archivo(s) más"
+          }
+        ],
+        "fingerprint": "sha256:328b08ebce596c641ddebaac2f20e2d22d185cd9528038e9fbc885a78eea6df5",
+        "force": false,
+        "source_bucket": "cg3-humo-input-dev",
+        "target_bucket": "cg3-humo-landing-dev",
+        "config": {
+          "tabla": "smoke_alta",
+          "...": "config.yaml completa omitida (ver smoke/gen_data.py)"
+        }
+      },
+      {
+        "tabla": "smoke_quality_warn",
+        "partition_key": "20250601",
+        "values": {
+          "periodo": "2025-06-01"
+        },
+        "files": [
+          {
+            "key": "smoke_quality_warn/20250601/part-0001.csv.gz",
+            "size": 3252,
+            "etag": "5d2356ccadbab462c24461db0c515932"
+          },
+          {
+            "...": "2 archivo(s) más"
+          }
+        ],
+        "fingerprint": "sha256:23b1f0230c2ab29bba11e27ff687f43f8e6ec51498bc115ab5b94ddb4250bbf8",
+        "force": false,
+        "source_bucket": "cg3-humo-input-dev",
+        "target_bucket": "cg3-humo-landing-dev",
+        "config": {
+          "tabla": "smoke_quality_warn",
+          "...": "config.yaml completa omitida (ver smoke/gen_data.py)"
+        }
+      },
+      {
+        "tabla": "smoke_rejects",
+        "partition_key": "20250601",
+        "values": {
+          "periodo": "2025-06-01"
+        },
+        "files": [
+          {
+            "key": "smoke_rejects/20250601/part-0001.csv.gz",
+            "size": 2943,
+            "etag": "4e5386a860cd790278bd78decd798ce8"
+          },
+          {
+            "...": "2 archivo(s) más"
+          }
+        ],
+        "fingerprint": "sha256:555d928e1d7f9910faf540e4e73119e386095920ee8db6bd3fc57fd105a0c209",
+        "force": false,
+        "source_bucket": "cg3-humo-input-dev",
+        "target_bucket": "cg3-humo-landing-dev",
+        "config": {
+          "tabla": "smoke_rejects",
+          "...": "config.yaml completa omitida (ver smoke/gen_data.py)"
+        }
+      },
+      {
+        "tabla": "smoke_quality_fail",
+        "partition_key": "20250601",
+        "values": {
+          "periodo": "2025-06-01"
+        },
+        "files": [
+          {
+            "key": "smoke_quality_fail/20250601/part-0001.csv.gz",
+            "size": 1709,
+            "etag": "efe042be3b40d3fc72195bb1fc7ec28c"
+          },
+          {
+            "...": "2 archivo(s) más"
+          }
+        ],
+        "fingerprint": "sha256:31caf0b8dcf84a6caf1a1c14442233c4d49a66d25a84246eb762edcbdc22b33c",
+        "force": false,
+        "source_bucket": "cg3-humo-input-dev",
+        "target_bucket": "cg3-humo-landing-dev",
+        "config": {
+          "tabla": "smoke_quality_fail",
+          "...": "config.yaml completa omitida (ver smoke/gen_data.py)"
+        }
+      },
+      {
+        "tabla": "smoke_bad_header",
+        "partition_key": "20250601",
+        "values": {
+          "periodo": "2025-06-01"
+        },
+        "files": [
+          {
+            "key": "smoke_bad_header/20250601/part-0001.csv.gz",
+            "size": 1866,
+            "etag": "d0b159a8c5a42ab8329e4f3cb41df7f7"
+          }
+        ],
+        "fingerprint": "sha256:ff4d139b909b2292b4e709b02b705cd3f4295b9a9ffc96f6f29193f5e6c68cfb",
+        "force": false,
+        "source_bucket": "cg3-humo-input-dev",
+        "target_bucket": "cg3-humo-landing-dev",
+        "config": {
+          "tabla": "smoke_bad_header",
+          "...": "config.yaml completa omitida (ver smoke/gen_data.py)"
+        }
+      }
+    ]
+  },
+  "result": {
+    "run_id": "cg3-20261114002404-8b301c1f-1",
+    "job_name": "cg3_ingest_98fb1dc1",
+    "tags": {
+      "centro_costo": "cc-smoke-d",
+      "owner": "equipo-smoke",
+      "proyecto": "smoke",
+      "proyecto_global": "cg3",
+      "tipo": "prueba",
+      "unidad": "smoke"
+    },
+    "estado": "PARTIAL",
+    "tables_total": 5,
+    "tables_ok": 3,
+    "tables_failed": 2,
+    "threads": 5,
+    "duration_s": 33.55,
+    "alert_errors": [],
+    "items": [
+      {
+        "tabla": "smoke_alta",
+        "partition_key": "20250601",
+        "estado": "SUCCEEDED",
+        "files_in": 3,
+        "bytes_in": 5066,
+        "violations": [],
+        "quality_status": "OK",
+        "drift_extra": [],
+        "rows_in": 500,
+        "rows_out": 500,
+        "rows_rejected": 0,
+        "output_prefixes": [
+          "smoke_alta/periodo=2025-06-01"
+        ],
+        "partitions_written": [
+          {
+            "prefix": "smoke_alta/periodo=2025-06-01",
+            "values": {
+              "periodo": "2025-06-01"
+            }
+          }
+        ],
+        "duration_s": 32.83
+      },
+      {
+        "tabla": "smoke_quality_warn",
+        "partition_key": "20250601",
+        "estado": "SUCCEEDED",
+        "files_in": 3,
+        "bytes_in": 9780,
+        "violations": [
+          {
+            "rule": "unique",
+            "column": "id",
+            "status": "VIOLATION",
+            "value": 99.0,
+            "threshold": "0",
+            "detail": "duplicados"
+          }
+        ],
+        "quality_status": "VIOLATION",
+        "drift_extra": [],
+        "rows_in": 1000,
+        "rows_out": 1000,
+        "rows_rejected": 0,
+        "output_prefixes": [
+          "smoke_quality_warn/periodo=2025-06-01"
+        ],
+        "partitions_written": [
+          {
+            "prefix": "smoke_quality_warn/periodo=2025-06-01",
+            "values": {
+              "periodo": "2025-06-01"
+            }
+          }
+        ],
+        "duration_s": 32.96
+      },
+      {
+        "tabla": "smoke_rejects",
+        "partition_key": "20250601",
+        "estado": "SUCCEEDED",
+        "files_in": 3,
+        "bytes_in": 9497,
+        "violations": [],
+        "quality_status": "OK",
+        "drift_extra": [],
+        "rows_in": 1000,
+        "rows_out": 900,
+        "rows_rejected": 100,
+        "output_prefixes": [
+          "smoke_rejects/periodo=2025-06-01"
+        ],
+        "partitions_written": [
+          {
+            "prefix": "smoke_rejects/periodo=2025-06-01",
+            "values": {
+              "periodo": "2025-06-01"
+            }
+          }
+        ],
+        "duration_s": 33.53
+      },
+      {
+        "tabla": "smoke_quality_fail",
+        "partition_key": "20250601",
+        "estado": "FAILED",
+        "files_in": 3,
+        "bytes_in": 5130,
+        "violations": [
+          {
+            "rule": "row_count",
+            "column": null,
+            "status": "VIOLATION",
+            "value": 500.0,
+            "threshold": "min=1000000 max=None",
+            "detail": ""
+          }
+        ],
+        "quality_status": "VIOLATION",
+        "drift_extra": [],
+        "rows_in": 500,
+        "rows_out": 500,
+        "rows_rejected": 0,
+        "quality_blocked": true,
+        "error": "QualityBlocked: row_count=500.0 (umbral min=1000000 max=None)",
+        "duration_s": 29.38
+      },
+      {
+        "tabla": "smoke_bad_header",
+        "partition_key": "20250601",
+        "estado": "FAILED",
+        "files_in": 1,
+        "bytes_in": 1866,
+        "violations": [],
+        "quality_status": "OK",
+        "error": "PlanError: cabecera: faltan columnas ['canal']",
+        "duration_s": 19.91
+      }
+    ]
+  },
+  "launch": {
+    "job_run_id": "jr_192ca38756580aa8f49d6b01485cbbc4354aee0a07ab655b3a2a917a2ae50643",
+    "job": "cg3_ingest_98fb1dc1",
+    "worker_type": "G.1X",
+    "workers": 2
+  }
+}

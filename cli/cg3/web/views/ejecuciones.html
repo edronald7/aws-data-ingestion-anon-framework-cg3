@@ -1,0 +1,33 @@
+<div class="head">
+  <div>
+    <h1 data-icon="play">Ejecuciones</h1>
+    <p class="lead">Estado de las particiones de una anonimización en <strong id="env-label"></strong>: hechas, en curso, reintentando y detenidas (3 intentos).</p>
+  </div>
+</div>
+<section class="card">
+  <div class="row">
+    <span class="ctl" data-icon="shield"><select id="nombre" aria-label="Anonimización"></select></span>
+    <button class="btn btn--secondary" id="refresh" type="button" data-icon="refresh">Actualizar</button>
+    <button class="btn btn--secondary" id="check" type="button" data-icon="zap">Qué haría el trigger ahora</button>
+  </div>
+  <div id="state" aria-live="polite"></div>
+</section>
+<section class="card">
+  <h2 data-icon="play">Lanzar una ejecución</h2>
+  <p class="hint">Normalmente no hace falta: el trigger reacciona al marcador de cada partición y reconcilia cada cierto tiempo. Úselo para reprocesar o para una partición detenida.</p>
+  <div class="grid">
+    <div><label for="pk" data-icon="layers">Partición (opcional, p. ej. <code>periodo=2025-06-01</code>)</label><input id="pk" autocomplete="off"></div>
+    <div><label class="check"><input type="checkbox" id="force"> <span data-icon="refresh">Forzar (reprocesar aunque ya esté hecha)</span></label></div>
+  </div>
+  <div class="actions">
+    <button class="btn btn--secondary" id="dry" type="button" data-icon="flask">Simular</button>
+    <button class="btn" id="go" type="button" data-icon="play">Ejecutar</button>
+  </div>
+  <div id="run-status" class="status" role="status"></div>
+  <pre class="out" id="run-out">Aún no hay resultados.</pre>
+</section>
+<section class="card">
+  <h2 data-icon="history">Historial reciente (Athena)</h2>
+  <div class="actions"><button class="btn btn--secondary" id="runs" type="button" data-icon="history">Consultar últimas ejecuciones</button></div>
+  <div id="runs-out" aria-live="polite"></div>
+</section>

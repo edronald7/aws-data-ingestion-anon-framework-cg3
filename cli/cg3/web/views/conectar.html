@@ -1,0 +1,39 @@
+<section class="card card--hero">
+  <img src="assets/isotipo-256.png" alt="">
+  <div>
+    <h1 data-icon="plug">Conexión con AWS</h1>
+    <p class="lead">Elija el perfil de <code>~/.aws</code>, la región y el ambiente. Antes de continuar se comprueba que la sesión
+      está activa y que el proyecto está instalado en ese ambiente.</p>
+
+    <form id="connect-form" novalidate>
+      <div class="grid">
+        <div>
+          <label for="profile" data-icon="user">Perfil de AWS</label>
+          <select id="profile"></select>
+          <div class="hint" id="profile-hint"></div>
+        </div>
+        <div>
+          <label for="region" data-icon="globe">Región</label>
+          <input id="region" list="regions" autocomplete="off" placeholder="us-east-1">
+          <datalist id="regions"></datalist>
+        </div>
+        <div>
+          <label for="env" data-icon="server">Ambiente</label>
+          <select id="env"></select>
+        </div>
+        <div>
+          <label for="project" data-icon="box">Proyecto</label>
+          <input id="project" readonly>
+          <div class="hint" id="project-hint">Se toma de <code>cg3.toml</code>.</div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn" type="submit" id="connect-btn" data-icon="plug">Conectar y comprobar</button>
+        <a class="btn" id="continue-btn" href="#/ingestas" hidden data-icon-end="arrowRight">Continuar</a>
+      </div>
+    </form>
+
+    <ul class="checks" id="checks" aria-live="polite" hidden></ul>
+    <div id="problem" aria-live="assertive"></div>
+  </div>
+</section>

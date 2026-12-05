@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CG3 ingesta config",
+  "type": "object",
+  "required": ["version", "tabla", "tags", "source", "schema", "target", "schedule"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "tabla": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,62}$"},
+    "descripcion": {"type": "string"},
+    "owner": {"type": "string"},
+    "tags": {
+      "type": "object",
+      "description": "Definen el grupo de ejecución y el job Glue (facturación por centro de costos)",
+      "required": ["centro_costo", "owner", "unidad", "tipo", "proyecto_global", "proyecto"],
+      "propertyNames": {"minLength": 1, "maxLength": 128},
+      "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 256}
+    },
+    "source": {
+      "type": "object",
+      "required": ["prefix", "layout", "formats"],
+      "additionalProperties": false,
+      "properties": {
+        "prefix": {"type": "string"},
+        "layout": {"type": "string"},
+        "formats": {"type": "array", "items": {"enum": ["csv", "txt", "parquet", "json"]}, "minItems": 1},
+        "include_glob": {"type": "string"},
+        "exclude_glob": {"type": "string"},
+        "ready_marker": {"type": "string"},
+        "quiet_minutes": {"type": "integer", "minimum": 0, "default": 15},
+        "sla_hour": {"type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"}
+      }
+    },
+    "format": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "separator": {"type": "string"},
+        "encoding": {"type": "string", "default": "UTF-8"},
+        "header": {"type": "boolean", "default": true},
+        "compression": {"enum": ["auto", "none", "gzip"]},
+        "quote": {"type": "string"},
+        "null_values": {"type": "array", "items": {"type": "string"}},
+        "date_format": {"type": "string"},
+        "timestamp_format": {"type": "string"}
+      }
+    },
+    "schema": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"type": "string", "pattern": "^(string|int|bigint|double|boolean|date|timestamp|decimal\\(\\d+,\\d+\\))$"},
+          "nullable": {"type": "boolean", "default": true},
+          "source_name": {"type": "string"},
+          "default": {}
+        }
+      }
+    },
+    "schema_drift": {"enum": ["fail", "warn", "evolve"], "default": "fail"},
+    "partitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "from"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string"},
+          "type": {"enum": ["string", "int", "date"]},
+          "from": {"enum": ["path", "filename", "column"]},
+          "pattern": {"type": "string"},
+          "date_format": {"type": "string", "description": "Formato Spark del valor extraído (p. ej. yyyyMMdd); si falta se detecta"}
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["prefix"],
+      "additionalProperties": false,
+      "properties": {
+        "prefix": {"type": "string"},
+        "format": {"const": "parquet", "default": "parquet"},
+        "compression": {"enum": ["snappy", "zstd", "gzip"], "default": "snappy"},
+        "mode": {"const": "overwrite_partition", "default": "overwrite_partition"},
+        "add_ingest_date": {"type": "boolean", "default": false},
+        "catalog": {
+          "type": "object",
+          "required": ["table"],
+          "properties": {"database": {"type": "string", "description": "Opcional; por defecto la base de landing del proyecto"},
+                         "table": {"type": "string"}}
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "profile": {"enum": ["full", "basic", "off"], "default": "full"},
+        "profile_columns": {"type": "array", "items": {"type": "string"}},
+        "on_violation": {"enum": ["warn", "fail"], "default": "warn"},
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": {"enum": ["row_count", "row_count_delta", "rejected_pct", "null_pct", "range", "unique", "freshness", "schema_match"]},
+              "column": {"type": "string"},
+              "min": {"type": "number"},
+              "max": {"type": "number"},
+              "max_pct": {"type": "number"},
+              "window": {"type": "integer", "minimum": 1},
+              "max_age_days": {"type": "integer"},
+              "exact": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sns_topic": {"type": "string", "description": "Obsoleto e ignorado: el topic de alertas lo define el stack de bootstrap"},
+        "on_failure": {"type": "boolean", "default": true},
+        "on_rule_violation": {"type": "boolean", "default": true}
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "required": ["cron"],
+      "additionalProperties": false,
+      "properties": {
+        "cron": {"type": "string"},
+        "timezone": {"type": "string", "default": "UTC"},
+        "enabled": {"type": "boolean", "default": true}
+      }
+    },
+    "compute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_workers": {"type": "integer", "minimum": 2},
+        "max_workers": {"type": "integer", "minimum": 2},
+        "worker_type": {"enum": ["G.1X", "G.2X", "G.4X", "G.8X"]},
+        "execution_class": {"enum": ["STANDARD", "FLEX"], "default": "STANDARD"},
+        "timeout_min": {"type": "integer", "minimum": 1},
+        "dedicated_run": {"type": "boolean", "default": false},
+        "priority": {"enum": ["alta", "normal", "baja"], "default": "normal"}
+      }
+    }
+  }
+}

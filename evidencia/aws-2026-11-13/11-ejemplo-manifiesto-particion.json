@@ -1,0 +1,34 @@
+{
+  "tabla": "smoke_t002",
+  "particion": {
+    "periodo": "2025-06-01"
+  },
+  "partition_key": "20250601",
+  "run_id": "cg3-20261114013216-6f2bce14-1",
+  "fingerprint": "sha256:77d45ad20483c86fda08cceab7ac4fd16b8951abe3a3f944ced64b7cfc396390",
+  "files": [
+    {
+      "key": "smoke_t002/20250601/part-0001.csv.gz",
+      "size": 46158,
+      "etag": "2a557f20ab5c2ebb621287dec2768fdc"
+    },
+    {
+      "...": "4 archivo(s) más"
+    }
+  ],
+  "rows_in": 21000,
+  "rows_out": 21000,
+  "rows_rejected": 0,
+  "quality": {
+    "status": "OK",
+    "violations": []
+  },
+  "output_prefixes": [
+    "smoke_t002/periodo=2025-06-01"
+  ],
+  "drift": {
+    "missing": [],
+    "extra": []
+  },
+  "completed_at": "2026-11-14T01:34:09Z"
+}

@@ -1,0 +1,36 @@
+# Configuración local y secretos
+cg3.toml
+.env
+*.pem
+*.key
+.aws/
+credentials*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Artefactos y datos generados
+planner/dist/
+planner/build/
+job/dist/
+smoke_out/
+smoke_big/
+out.json
+
+# Sistema / editores
+.DS_Store
+.idea/
+.vscode/
+
+# Artículo de difusión: lleva capturas con datos personales (no se publica)
+docs/articulo/
+
+# Handoff local entre sesiones (no se publica)
+HANDOFF.md

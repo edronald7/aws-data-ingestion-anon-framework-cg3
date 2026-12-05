@@ -1,0 +1,20 @@
+<div class="head">
+  <div>
+    <h1 data-icon="database">Ingestas</h1>
+    <p class="lead">Configuraciones desplegadas en el ambiente <strong id="env-label"></strong>. Cree una nueva o edite una existente.</p>
+  </div>
+  <button class="btn" id="new" type="button" data-icon="plus">Nueva ingesta</button>
+</div>
+<section class="card">
+  <div class="row">
+    <span class="ctl" data-icon="search"><input id="q" type="search" placeholder="Buscar por tabla, owner o centro de costos" aria-label="Buscar ingestas" autocomplete="off"></span>
+    <button class="btn btn--secondary" id="refresh" type="button" data-icon="refresh">Actualizar</button>
+  </div>
+  <div id="list-state" aria-live="polite"></div>
+  <div class="table-wrap">
+    <table id="tbl" hidden>
+      <thead><tr><th>Tabla</th><th>Owner</th><th>Centro de costos</th><th>Formato</th><th>Modificada</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>

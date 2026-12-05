@@ -1,0 +1,30 @@
+# Copie este archivo a `cg3.toml` (junto a sus configs o en un directorio padre) y ajuste los valores.
+# `cg3` lo busca en el directorio actual y sus padres; también puede indicarlo con --settings o CG3_CONFIG.
+# Todo puede sobrescribirse por línea de comandos: --project, --profile, --region.
+
+# Prefijo de TODOS los recursos del proyecto (3-24 caracteres: minúsculas, dígitos y guiones).
+# Los buckets se llaman <project>-<rol>-<env>; p. ej. project = "acme-lake" y env = "dev" ->
+#   acme-lake-artifacts-dev, acme-lake-input-dev, acme-lake-logs-qa-dev, acme-lake-landing-dev, acme-lake-analytics-dev
+# Los nombres de bucket son únicos en todo AWS: elija un prefijo propio (p. ej. su organización + proyecto).
+project = "acme-lake"
+
+# Perfil de ~/.aws y región. Si se omiten se usa el perfil `default` y la región configurada en ~/.aws/config.
+# profile = "default"
+region = "us-east-1"
+
+# Valores por defecto de `cg3 bootstrap`
+# alert_email = "datos@acme.example"     # suscripción de correo al topic de alertas (opcional)
+# cycle_minutes = 15                     # frecuencia del ciclo del Planner
+
+# Quién puede escribir el CÓDIGO que ejecutan Glue y la Lambda (cg3/code/* en el bucket artifacts). Por defecto: quien ejecuta
+# `bootstrap` y la cuenta raíz. Si varias personas o roles de plataforma ejecutan `bootstrap`, enumérelos aquí (ARN de rol).
+# Los data engineers NO deben estar aquí: solo necesitan escribir cg3/config/* (docs/04 §5).
+# artifacts_admins = ["arn:aws:iam::111111111111:role/PlatformAdmin"]
+
+# Usar un bucket que ya existe en lugar del nombre derivado (roles: artifacts, input, logs_qa, landing, analytics).
+# Aplica a todos los ambientes; para un ambiente concreto use [envs.<env>.buckets].
+# [buckets]
+# input = "bucket-donde-ya-llegan-mis-archivos"
+
+# [envs.prd.buckets]
+# landing = "acme-lake-landing-prd-v2"

@@ -1,0 +1,106 @@
+[
+  {
+    "Subject": "[CG3 WARN] quality_rule: smoke_quality_warn (dev)",
+    "MessageAttributes": {
+      "tipo": "quality_rule",
+      "severidad": "WARN",
+      "tabla": "smoke_quality_warn",
+      "env": "dev"
+    },
+    "Message": {
+      "severidad": "WARN",
+      "tipo": "quality_rule",
+      "tabla": "smoke_quality_warn",
+      "particion": "20250601",
+      "run_id": "cg3-20261114002404-8b301c1f-1",
+      "job": "cg3_ingest_98fb1dc1",
+      "env": "dev",
+      "tags": {
+        "centro_costo": "cc-smoke-d",
+        "owner": "equipo-smoke",
+        "proyecto": "smoke",
+        "proyecto_global": "cg3",
+        "tipo": "prueba",
+        "unidad": "smoke"
+      },
+      "violaciones": [
+        {
+          "rule": "unique",
+          "column": "id",
+          "status": "VIOLATION",
+          "value": 99.0,
+          "threshold": "0",
+          "detail": "duplicados"
+        }
+      ],
+      "detalle_athena": "SELECT * FROM cg3_metrics_cg3_humo_dev.ingesta_metrics WHERE run_id='cg3-20261114002404-8b301c1f-1' AND tabla='smoke_quality_warn'"
+    }
+  },
+  {
+    "Subject": "[CG3 ERROR] quality_rule: smoke_quality_fail (dev)",
+    "MessageAttributes": {
+      "tipo": "quality_rule",
+      "severidad": "ERROR",
+      "tabla": "smoke_quality_fail",
+      "env": "dev"
+    },
+    "Message": {
+      "severidad": "ERROR",
+      "tipo": "quality_rule",
+      "tabla": "smoke_quality_fail",
+      "particion": "20250601",
+      "run_id": "cg3-20261114002404-8b301c1f-1",
+      "job": "cg3_ingest_98fb1dc1",
+      "env": "dev",
+      "tags": {
+        "centro_costo": "cc-smoke-d",
+        "owner": "equipo-smoke",
+        "proyecto": "smoke",
+        "proyecto_global": "cg3",
+        "tipo": "prueba",
+        "unidad": "smoke"
+      },
+      "error": "QualityBlocked: row_count=500.0 (umbral min=1000000 max=None)",
+      "violaciones": [
+        {
+          "rule": "row_count",
+          "column": null,
+          "status": "VIOLATION",
+          "value": 500.0,
+          "threshold": "min=1000000 max=None",
+          "detail": ""
+        }
+      ],
+      "detalle_athena": "SELECT * FROM cg3_metrics_cg3_humo_dev.ingesta_metrics WHERE run_id='cg3-20261114002404-8b301c1f-1' AND tabla='smoke_quality_fail'"
+    }
+  },
+  {
+    "Subject": "[CG3 ERROR] item_failed: smoke_bad_header (dev)",
+    "MessageAttributes": {
+      "tipo": "item_failed",
+      "severidad": "ERROR",
+      "tabla": "smoke_bad_header",
+      "env": "dev"
+    },
+    "Message": {
+      "severidad": "ERROR",
+      "tipo": "item_failed",
+      "tabla": "smoke_bad_header",
+      "particion": "20250601",
+      "run_id": "cg3-20261114002404-8b301c1f-1",
+      "job": "cg3_ingest_98fb1dc1",
+      "env": "dev",
+      "tags": {
+        "centro_costo": "cc-smoke-d",
+        "owner": "equipo-smoke",
+        "proyecto": "smoke",
+        "proyecto_global": "cg3",
+        "tipo": "prueba",
+        "unidad": "smoke"
+      },
+      "error": "PlanError: cabecera: faltan columnas ['canal']",
+      "violaciones": [],
+      "detalle_athena": "SELECT * FROM cg3_metrics_cg3_humo_dev.ingesta_metrics WHERE run_id='cg3-20261114002404-8b301c1f-1' AND tabla='smoke_bad_header'"
+    }
+  }
+]

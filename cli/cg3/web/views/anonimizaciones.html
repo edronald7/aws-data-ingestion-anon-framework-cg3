@@ -1,0 +1,20 @@
+<div class="head">
+  <div>
+    <h1 data-icon="shield">Anonimizaciones</h1>
+    <p class="lead">Configuraciones desplegadas en el ambiente <strong id="env-label"></strong> y el estado de sus particiones. Los datos originales nunca pasan por esta página.</p>
+  </div>
+  <button class="btn" id="new" type="button" data-icon="plus">Nueva anonimización</button>
+</div>
+<section class="card">
+  <div class="row">
+    <span class="ctl" data-icon="search"><input id="q" type="search" placeholder="Buscar por nombre, carpeta o centro de costos" aria-label="Buscar anonimizaciones" autocomplete="off"></span>
+    <button class="btn btn--secondary" id="refresh" type="button" data-icon="refresh">Actualizar</button>
+  </div>
+  <div id="list-state" aria-live="polite"></div>
+  <div class="table-wrap">
+    <table id="tbl" hidden>
+      <thead><tr><th>Nombre</th><th>Origen</th><th>Columnas</th><th>Llave</th><th>Particiones</th><th>Modificada</th><th><span class="sr-only">Acciones</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>

@@ -1,0 +1,39 @@
+Stack: cg3-cg3-humo-dev  Estado: UPDATE_COMPLETE  Creado: 2026-11-14T00:01:42.016000+00:00
+Parámetros:
+  CreateLandingBucket = true
+  LogsBucketName = cg3-humo-logs-qa-dev
+  Env = dev
+  EnableReadyMarkerRule = true
+  Project = cg3-humo
+  PlannerCycleMinutes = 15
+  LandingDbName = db_cg3_humo_landing_dev
+  CreateInputBucket = true
+  AlertEmail = 
+  CreateLogsBucket = true
+  LandingBucketName = cg3-humo-landing-dev
+  MetricsDbName = cg3_metrics_cg3_humo_dev
+  InputBucketName = cg3-humo-input-dev
+  ArtifactsAdminArns = arn:aws:iam::111111111111:root
+  RejectedRetentionDays = 30
+  PlannerCodeKey = cg3/code/planner/planner.zip
+  ReadyMarkerName = _SUCCESS
+  ArtifactsBucketName = cg3-humo-artifacts-dev
+
+Id lógico                Tipo                               Estado
+AlertsTopic              AWS::SNS::Topic                    CREATE_COMPLETE
+AlertsTopicPolicy        AWS::SNS::TopicPolicy              CREATE_COMPLETE
+ArtifactsBucketPolicy    AWS::S3::BucketPolicy              CREATE_COMPLETE
+AthenaWorkGroup          AWS::Athena::WorkGroup             CREATE_COMPLETE
+GlueFailureRule          AWS::Events::Rule                  CREATE_COMPLETE
+GlueJobRole              AWS::IAM::Role                     CREATE_COMPLETE
+InputBucket              AWS::S3::Bucket                    CREATE_COMPLETE
+LandingBucket            AWS::S3::Bucket                    CREATE_COMPLETE
+LandingDatabase          AWS::Glue::Database                CREATE_COMPLETE
+LogsBucket               AWS::S3::Bucket                    CREATE_COMPLETE
+MetricsDatabase          AWS::Glue::Database                CREATE_COMPLETE
+PlannerCycle             AWS::Scheduler::Schedule           CREATE_COMPLETE
+PlannerFunction          AWS::Lambda::Function              CREATE_COMPLETE
+PlannerRole              AWS::IAM::Role                     CREATE_COMPLETE
+ReadyMarkerPermission    AWS::Lambda::Permission            CREATE_COMPLETE
+ReadyMarkerRule          AWS::Events::Rule                  CREATE_COMPLETE
+SchedulerRole            AWS::IAM::Role                     CREATE_COMPLETE

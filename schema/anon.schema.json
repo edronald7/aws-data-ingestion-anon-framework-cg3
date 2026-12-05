@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Configuración de anonimización de cg3 (docs/13)",
+  "type": "object",
+  "required": ["version", "nombre", "tags", "source", "target", "privacy", "columns"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "nombre": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,62}$", "description": "Identificador de la anonimización (carpeta de la config y estado). Por defecto también es el prefijo de salida"},
+    "descripcion": {"type": "string"},
+    "owner": {"type": "string"},
+    "enabled": {"type": "boolean", "default": true},
+    "tags": {
+      "type": "object",
+      "description": "Los mismos 6 tags obligatorios de la ingesta: definen el job Glue cg3_anon_<hash8> y la facturación",
+      "required": ["centro_costo", "owner", "unidad", "tipo", "proyecto_global", "proyecto"],
+      "propertyNames": {"minLength": 1, "maxLength": 128},
+      "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 256}
+    },
+    "source": {
+      "type": "object",
+      "description": "Dónde se leen las particiones. El bucket lo fija la capa (landing o staging del proyecto): una config nunca elige bucket",
+      "required": ["layer", "prefix"],
+      "additionalProperties": false,
+      "properties": {
+        "layer": {"enum": ["landing", "staging"]},
+        "prefix": {"type": "string", "minLength": 1, "description": "Carpeta del dataset dentro del bucket de la capa"},
+        "partitions": {
+          "type": "array", "uniqueItems": true, "default": [],
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
+          "description": "Nombres de las particiones Hive (<prefix>/<nombre>=<valor>/...), en orden. Vacío: dataset sin particiones"
+        },
+        "marker": {"enum": ["_CG3_SUCCESS", "_SUCCESS", "none"],
+                   "description": "Archivo que el productor escribe AL FINAL de cada partición y reescribe si la reprocesa. En staging es obligatorio declararlo"},
+        "quiet_minutes": {"type": "integer", "minimum": 1, "default": 15, "description": "Solo con marker: none. Minutos sin cambios para considerar la partición completa"}
+      }
+    },
+    "target": {
+      "type": "object",
+      "description": "Siempre el bucket analytics del proyecto",
+      "required": ["catalog"],
+      "additionalProperties": false,
+      "properties": {
+        "prefix": {"type": "string", "minLength": 1, "description": "Carpeta de salida en analytics. Por defecto, el nombre de la anonimización"},
+        "format": {"const": "parquet", "default": "parquet"},
+        "compression": {"enum": ["snappy", "zstd"], "default": "snappy"},
+        "catalog": {
+          "type": "object", "required": ["table"], "additionalProperties": false,
+          "properties": {"table": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,62}$"}}
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "required": ["key_version"],
+      "additionalProperties": false,
+      "properties": {
+        "key_version": {"type": "integer", "minimum": 1, "description": "Versión de la llave maestra usada para derivar las subllaves. Se fija explícitamente: una rotación nunca cambia los tokens sin un cambio de config"},
+        "require_classification": {"type": "boolean", "default": false, "description": "Si es true, TODA columna (salvo las particiones) debe declarar `classification` y un keep solo se admite como publico o interno: obliga a revisar cada columna. `cg3 anon init` la activa"},
+        "on_unlisted_column": {"enum": ["drop", "fail"], "default": "drop", "description": "Qué hacer con columnas del origen que no figuran en `columns` (lista blanca: nunca pasan a analytics)"}
+      }
+    },
+    "columns": {
+      "type": "array", "minItems": 1,
+      "items": {"oneOf": [
+        {"$ref": "#/$defs/col_keep"}, {"$ref": "#/$defs/col_drop"}, {"$ref": "#/$defs/col_redact"}, {"$ref": "#/$defs/col_hash"}
+      ]}
+    },
+    "quality": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "leak_scan": {"enum": ["off", "warn", "fail"], "default": "warn", "description": "Escaneo heurístico (email, teléfono, documentos) en columnas `keep` de texto antes de publicar"}
+      }
+    },
+    "alerts": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"on_failure": {"type": "boolean", "default": true}, "on_rule_violation": {"type": "boolean", "default": true}}
+    },
+    "compute": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "min_workers": {"type": "integer", "minimum": 2, "maximum": 100},
+        "max_workers": {"type": "integer", "minimum": 2, "maximum": 100},
+        "worker_type": {"enum": ["G.1X", "G.2X", "G.4X", "G.8X"]},
+        "execution_class": {"enum": ["STANDARD", "FLEX"], "default": "STANDARD"},
+        "timeout_min": {"type": "integer", "minimum": 1, "maximum": 2880}
+      }
+    }
+  },
+  "x-normalizer-templates": {
+    "$comment": "Catálogo de plantillas de normalización (docs/13 §4). Lo edita SOLO el administrador o arquitecto de datos. Una versión publicada NUNCA se modifica: un cambio de regla es una versión nueva (v2) y se sube `current`; las versiones viejas se conservan porque hay configs desplegadas que las usan. Cada versión lleva ejemplos [entrada, salida] (null = nulo, no se hashea) que las pruebas verifican.",
+    "dni_pe": {"pais": "PE", "tipo": "documento", "descripcion": "DNI de Perú (8 dígitos, siempre sin dígito verificador). Quita separadores y rellena con ceros a la izquierda; ceros o texto sin dígitos quedan nulos.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"pad_left": {"width": 8}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["12345678", "12345678"], [" 1234567", "01234567"], ["01234567", "01234567"], ["0", null], ["N/A", null], ["00000000", null]]}}},
+    "ce_pe": {"pais": "PE", "tipo": "documento", "descripcion": "Carnet de extranjería de Perú: letras y dígitos en mayúsculas, sin separadores.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "alnum", "upper", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["001-234-567", "001234567"], ["x1234567", "X1234567"], ["0", null]]}}},
+    "ruc_pe": {"pais": "PE", "tipo": "documento", "descripcion": "RUC de Perú (11 dígitos; sirve igual para RUC 10 y RUC 20). Solo deja dígitos; no rellena ni valida la longitud.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["10123456789", "10123456789"], ["20 123456 789", "20123456789"], ["20-123456789", "20123456789"], ["0", null]]}}},
+    "telefono_pe": {"pais": "PE", "tipo": "telefono", "descripcion": "Teléfono de Perú sin prefijo de país ni 0 troncal: móvil de 9 dígitos y fijo de 8 (Lima: 1 + 7; provincias: 2 + 6). No valida el plan de numeración. Se espera solo el número, sin anexo ni texto: una extensión quedaría pegada a los dígitos.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"replace": {"pattern": "^(00)?51(?=[0-9]{8,9}$)", "with": ""}}, {"replace": {"pattern": "^0(?=[0-9]{8}$)", "with": ""}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["+51 987 654 321", "987654321"], ["51987654321", "987654321"], ["0051987654321", "987654321"], ["987-654-321", "987654321"], ["(01) 234 5678", "12345678"], ["+51 1 234 5678", "12345678"], ["0", null]]}}},
+    "rut_cl": {"pais": "CL", "tipo": "documento", "descripcion": "RUT de Chile: dígitos y dígito verificador (K en mayúscula), sin puntos ni guion ni ceros a la izquierda.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "alnum", "upper", "strip_leading_zeros", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["12.345.678-k", "12345678K"], ["012345678K", "12345678K"], [" 9.876.543-2", "98765432"], ["0-0", null]]}}},
+    "telefono_cl": {"pais": "CL", "tipo": "telefono", "descripcion": "Teléfono de Chile de 9 dígitos, sin prefijo de país ni 0 troncal (móvil 9 xxxx xxxx; fijo 2 xxxx xxxx o código regional + 7). Se espera solo el número, sin anexo ni texto: una extensión quedaría pegada a los dígitos.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"replace": {"pattern": "^(00)?56(?=[0-9]{9}$)", "with": ""}}, {"replace": {"pattern": "^0(?=[0-9]{9}$)", "with": ""}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["+56 9 8765 4321", "987654321"], ["56987654321", "987654321"], ["09 8765 4321", "987654321"], ["(2) 2345 6789", "223456789"], ["0", null]]}}},
+    "cc_co": {"pais": "CO", "tipo": "documento", "descripcion": "Cédula de ciudadanía de Colombia: solo dígitos, sin puntos ni ceros a la izquierda.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", "strip_leading_zeros", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["1.234.567.890", "1234567890"], ["0012345678", "12345678"], ["C.C. 52.123.456", "52123456"], ["0", null]]}}},
+    "nit_co": {"pais": "CO", "tipo": "documento", "descripcion": "NIT de Colombia: solo dígitos. Si el dato trae el dígito de verificación (900.123.456-7) lo conserva: el mismo NIT con y sin él no se unifica.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["900.123.456-7", "9001234567"], ["900123456", "900123456"], ["0", null]]}}},
+    "telefono_co": {"pais": "CO", "tipo": "telefono", "descripcion": "Teléfono de Colombia de 10 dígitos, sin prefijo de país (móvil 3xx xxx xxxx; fijo 60X xxx xxxx). Los fijos antiguos de 7 u 8 dígitos no se unifican. Se espera solo el número, sin anexo ni texto: una extensión quedaría pegada a los dígitos.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"replace": {"pattern": "^(00)?57(?=[0-9]{10}$)", "with": ""}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["+57 300 123 4567", "3001234567"], ["573001234567", "3001234567"], ["(601) 234 5678", "6012345678"], ["300-123-4567", "3001234567"], ["0", null]]}}},
+    "cedula_ec": {"pais": "EC", "tipo": "documento", "descripcion": "Cédula de Ecuador (10 dígitos; los dos primeros son la provincia y pueden ser 01 a 09). Rellena con ceros a la izquierda por si la hoja de cálculo los perdió.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"pad_left": {"width": 10}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["0912345678", "0912345678"], ["912345678", "0912345678"], ["091234567-8", "0912345678"], ["0", null]]}}},
+    "ruc_ec": {"pais": "EC", "tipo": "documento", "descripcion": "RUC de Ecuador (13 dígitos: cédula o identificación + establecimiento). Rellena con ceros a la izquierda.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"pad_left": {"width": 13}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["0912345678001", "0912345678001"], ["912345678001", "0912345678001"], ["0", null]]}}},
+    "telefono_ec": {"pais": "EC", "tipo": "telefono", "descripcion": "Teléfono de Ecuador sin prefijo de país ni 0 troncal: móvil de 9 dígitos y fijo de 8 (código de área de 1 dígito + 7). Se espera solo el número, sin anexo ni texto: una extensión quedaría pegada a los dígitos.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"replace": {"pattern": "^(00)?593(?=[0-9]{8,9}$)", "with": ""}}, {"replace": {"pattern": "^0(?=[0-9]{8,9}$)", "with": ""}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["+593 99 123 4567", "991234567"], ["0991234567", "991234567"], ["(02) 234-5678", "22345678"], ["593 2 2345678", "22345678"], ["0", null]]}}},
+    "dni_ar": {"pais": "AR", "tipo": "documento", "descripcion": "DNI de Argentina (7 u 8 dígitos): solo dígitos, sin puntos ni ceros a la izquierda.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", "strip_leading_zeros", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["12.345.678", "12345678"], ["01234567", "1234567"], ["0", null]]}}},
+    "cuit_ar": {"pais": "AR", "tipo": "documento", "descripcion": "CUIT/CUIL de Argentina (11 dígitos): solo dígitos, sin guiones.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["20-12345678-3", "20123456783"], ["20123456783", "20123456783"], ["0", null]]}}},
+    "telefono_ar": {"pais": "AR", "tipo": "telefono", "descripcion": "Teléfono de Argentina de 10 dígitos (código de área + número), sin 54, sin 9 de móvil internacional, sin 0 troncal y sin 15. Se espera solo el número, sin anexo ni texto: una extensión quedaría pegada a los dígitos. El 15 local solo se quita en Buenos Aires (11 15); con otros códigos de área hay que usar el formato de 10 dígitos o internacional.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"replace": {"pattern": "^(00)?54(?=[0-9]{10,11}$)", "with": ""}}, {"replace": {"pattern": "^9(?=[0-9]{10}$)", "with": ""}}, {"replace": {"pattern": "^0(?=(?:[0-9]{10}|[0-9]{12})$)", "with": ""}}, {"replace": {"pattern": "^1115(?=[0-9]{8}$)", "with": "11"}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["+54 9 11 1234-5678", "1112345678"], ["+54 11 1234 5678", "1112345678"], ["011 1234-5678", "1112345678"], ["(011) 15 1234 5678", "1112345678"], ["0351 412 3456", "3514123456"], ["+54 9 351 412 3456", "3514123456"], ["0", null]]}}},
+    "curp_mx": {"pais": "MX", "tipo": "documento", "descripcion": "CURP de México (18 caracteres): letras y dígitos en mayúsculas.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "alnum", "upper", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["gomc 800101 hdfmrr09", "GOMC800101HDFMRR09"], ["0", null]]}}},
+    "rfc_mx": {"pais": "MX", "tipo": "documento", "descripcion": "RFC de México (12 o 13 caracteres): mayúsculas, conserva Ñ y &, quita espacios y guiones.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "upper", {"replace": {"pattern": "[^0-9A-ZÑ&]", "with": ""}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["gom-800101-ab1", "GOM800101AB1"], ["ñam 800101 a&1", "ÑAM800101A&1"], ["0", null]]}}},
+    "telefono_mx": {"pais": "MX", "tipo": "telefono", "descripcion": "Teléfono de México de 10 dígitos, sin prefijo de país (+52, 521) ni prefijos antiguos de celular (044, 045). Se espera solo el número, sin anexo ni texto: una extensión quedaría pegada a los dígitos.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "digits", {"replace": {"pattern": "^(00)?52(?=[0-9]{10,11}$)", "with": ""}}, {"replace": {"pattern": "^(044|045|1)(?=[0-9]{10}$)", "with": ""}}, {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["+52 55 1234 5678", "5512345678"], ["+52 1 55 1234 5678", "5512345678"], ["044 55 1234 5678", "5512345678"], ["(55) 1234-5678", "5512345678"], ["0", null]]}}},
+    "doc_alfanumerico": {"pais": "", "tipo": "documento", "descripcion": "Documento genérico alfanumérico (pasaporte, carnet de extranjería y similares de cualquier país): letras y dígitos en mayúsculas, sin separadores.", "current": 1,
+      "versions": {"1": {"steps": ["trim", "alnum", "upper", {"null_if": {"pattern": "^0+$"}}],
+        "examples": [["ab-123 456", "AB123456"], ["0", null]]}}}
+  },
+  "$defs": {
+    "col_name": {"type": "string", "pattern": "^(?!_cg3_)[A-Za-z_][A-Za-z0-9_]{0,127}$", "description": "El prefijo _cg3_ está reservado para las columnas auxiliares del job"},
+    "col_type": {"type": "string", "pattern": "^(string|tinyint|smallint|int|bigint|float|double|boolean|date|timestamp|decimal\\([0-9]{1,2},[0-9]{1,2}\\))$",
+                 "description": "Tipo del origen (vocabulario de Athena/Spark). Sirve para crear la tabla de analytics (keep conserva el tipo; redact y hash salen como string) y el job FALLA si el origen cambia de tipo. En una partición, el tipo de la columna de la ruta (por defecto string)"},
+    "classification": {"enum": ["publico", "interno", "pii", "sensible"], "description": "Se registra en el manifiesto y en los comentarios del catálogo"},
+    "normalizer": {
+      "description": "Se aplica al valor antes de calcular el token. Nulos y valores que quedan vacíos siguen siendo nulos (no se hashean)",
+      "oneOf": [
+        {"enum": ["none", "trim", "lower", "upper", "digits", "alnum_upper", "email"]},
+        {"type": "object", "required": ["type"], "additionalProperties": false,
+         "properties": {"type": {"const": "phone"},
+                        "default_country_code": {"type": "string", "pattern": "^[0-9]{1,3}$"},
+                        "national_length": {"type": "integer", "minimum": 4, "maximum": 15}}},
+        {"type": "object", "required": ["type", "pattern"], "additionalProperties": false,
+         "properties": {"type": {"const": "regex"}, "pattern": {"type": "string", "minLength": 1}, "replace": {"type": "string", "default": ""}}},
+        {"type": "object", "required": ["template", "version"], "additionalProperties": false,
+         "properties": {"template": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$", "description": "Alias del catálogo `x-normalizer-templates` de este schema"},
+                        "version": {"type": "integer", "minimum": 1, "description": "Versión fija de la plantilla: una versión nueva nunca se aplica sola"},
+                        "steps": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"$ref": "#/$defs/norm_step"},
+                                  "description": "Lo escribe `deploy` (copia fija de los pasos de esa versión); no se escribe a mano"}}},
+        {"type": "array", "minItems": 1, "maxItems": 12, "items": {"$ref": "#/$defs/norm_step"},
+         "description": "Pasos que se aplican EN ORDEN. Nulo y vacío siguen siendo nulo después de cada paso (no se rellena ni se prefija un vacío)"}
+      ]
+    },
+    "norm_step": {
+      "description": "Un paso: un nombre sin argumentos o un objeto con una sola clave (el nombre del paso)",
+      "oneOf": [
+        {"enum": ["trim", "lower", "upper", "digits", "alnum", "strip_leading_zeros", "strip_accents"]},
+        {"type": "object", "required": ["pad_left"], "additionalProperties": false, "maxProperties": 1,
+         "properties": {"pad_left": {"type": "object", "required": ["width"], "additionalProperties": false,
+                                     "properties": {"width": {"type": "integer", "minimum": 1, "maximum": 64},
+                                                    "char": {"type": "string", "pattern": "^[0-9A-Za-z]$", "default": "0"}}}}},
+        {"type": "object", "required": ["take_last"], "additionalProperties": false, "properties": {"take_last": {"type": "integer", "minimum": 1, "maximum": 64}}},
+        {"type": "object", "required": ["take_first"], "additionalProperties": false, "properties": {"take_first": {"type": "integer", "minimum": 1, "maximum": 64}}},
+        {"type": "object", "required": ["replace"], "additionalProperties": false,
+         "properties": {"replace": {"type": "object", "required": ["pattern"], "additionalProperties": false,
+                                    "properties": {"pattern": {"type": "string", "minLength": 1, "maxLength": 200}, "with": {"type": "string", "default": ""}}}}},
+        {"type": "object", "required": ["null_if"], "additionalProperties": false,
+         "properties": {"null_if": {"oneOf": [
+           {"type": "array", "minItems": 1, "maxItems": 50, "items": {"type": "string", "minLength": 1, "maxLength": 64}},
+           {"type": "object", "additionalProperties": false, "minProperties": 1,
+            "properties": {"values": {"type": "array", "maxItems": 50, "items": {"type": "string", "minLength": 1, "maxLength": 64}},
+                           "pattern": {"type": "string", "minLength": 1, "maxLength": 200}}}]}}}
+      ]
+    },
+    "col_keep": {
+      "type": "object", "required": ["name", "action"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/col_name"}, "action": {"const": "keep"}, "type": {"$ref": "#/$defs/col_type"}, "classification": {"$ref": "#/$defs/classification"}}
+    },
+    "col_drop": {
+      "type": "object", "required": ["name", "action"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/col_name"}, "action": {"const": "drop"}, "type": {"$ref": "#/$defs/col_type"}, "classification": {"$ref": "#/$defs/classification"}}
+    },
+    "col_redact": {
+      "type": "object", "required": ["name", "action", "value"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/col_name"}, "action": {"const": "redact"}, "value": {"type": "string", "description": "Valor fijo que reemplaza al original (la columna sale como string)"},
+                     "type": {"$ref": "#/$defs/col_type"}, "classification": {"$ref": "#/$defs/classification"}}
+    },
+    "col_hash": {
+      "type": "object", "required": ["name", "action", "domain"], "additionalProperties": false,
+      "properties": {"name": {"$ref": "#/$defs/col_name"}, "action": {"const": "hash"},
+                     "domain": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,40}$",
+                                "description": "Dominio de pseudonimización: la subllave se deriva de (llave maestra, versión, dominio). Mismo dominio = mismo token = se puede hacer join entre tablas"},
+                     "isolation": {"enum": ["project", "table"], "default": "project",
+                                   "description": "`table` agrega el nombre de la tabla destino a la derivación: los tokens no permiten join con otras tablas"},
+                     "normalizer": {"$ref": "#/$defs/normalizer"},
+                     "as": {"$ref": "#/$defs/col_name"},
+                     "type": {"$ref": "#/$defs/col_type"}, "classification": {"$ref": "#/$defs/classification"}}
+    }
+  }
+}

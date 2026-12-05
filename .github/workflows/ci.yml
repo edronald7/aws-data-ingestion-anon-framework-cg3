@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyflakes "cfn-lint>=1.0,<2" "pyyaml>=6,<7"
+      - run: cfn-lint infra/bootstrap.yaml infra/anon.yaml
+      - run: python -m pyflakes cli/cg3 job/cg3job job/cg3_ingest.py planner/cg3planner smoke anon/cg3anon anon/cg3_anon.py cli/tests job/tests anon/tests
+
+  cli:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false                      # que el fallo de una versión no cancele la otra
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e 'cli[aws]' "boto3==1.44.3" "botocore==1.44.3" "moto[s3,athena,glue,events,lambda]>=5,<6" "coverage>=7,<8"
+      - name: Pruebas del CLI y del front (con cobertura mínima)
+        run: |
+          coverage run --source=cg3 -m unittest discover -s tests
+          # sin pantalla se omiten las pruebas de la ventana Tk: su código no cuenta para el mínimo (se prueba en local)
+          coverage report --fail-under=90 --omit="cg3/wizard.py,cg3/wizard_theme.py"
+        working-directory: cli
+
+  planner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e 'cli[aws]' "boto3==1.44.3" "botocore==1.44.3" "moto[s3,athena,glue,events,lambda]>=5,<6" "coverage>=7,<8"
+      - name: Pruebas del Planner (con cobertura mínima)
+        run: |
+          coverage run --source=cg3planner -m unittest discover -s tests
+          coverage report --fail-under=88
+        working-directory: planner
+        env:
+          PYTHONPATH: .
+      - name: El zip del Planner se construye y se importa
+        run: |
+          ./planner/build.sh
+          CG3_PROJECT=ci CG3_ENV=dev CG3_GLUE_ROLE_ARN=x python -c "import sys; sys.path.insert(0, 'planner/dist/planner.zip'); import cg3planner.handler"
+      - name: El zip del trigger de anonimización se construye y se importa sin Spark
+        run: |
+          ./anon/build_trigger.sh
+          CG3_PROJECT=ci CG3_ENV=dev CG3_ANON_JOB_ROLE_ARN=x python -I -c "import sys; sys.path.insert(0, 'anon/dist/anon_trigger.zip'); import cg3anon.handler; assert 'pyspark' not in sys.modules"
+
+  job-and-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -r requirements-dev.txt "coverage>=7,<8" && pip install -e 'cli[aws]'
+      - name: Job de ingesta (con cobertura mínima)
+        run: |
+          coverage run --source=cg3job -m unittest discover -s tests
+          coverage report --fail-under=90
+        working-directory: job
+        env:
+          PYTHONPATH: .
+      - run: python -m unittest test_smoke test_rehearsal_local
+        working-directory: smoke
+        env:
+          PYTHONPATH: .
+      - name: Anonimización (núcleo y expresiones de Spark, con cobertura mínima)
+        run: |
+          coverage run --source=cg3anon -m unittest discover -s tests -t .
+          coverage report --fail-under=92
+        working-directory: anon
+        env:
+          PYTHONPATH: .
